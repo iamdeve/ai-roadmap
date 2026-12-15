@@ -2,13 +2,16 @@
 // matters, k-means by hand (assign → move → repeat), inertia and the elbow,
 // silhouette, k-means++ and restarts, where k-means fails (moons, uneven
 // sizes), DBSCAN with noise, hierarchical clustering and its dendrogram,
-// Gaussian mixtures (soft groups), and clustering texts in AI work.
+// Gaussian mixtures (soft groups), clustering texts in AI work, then ten
+// interview questions with model answers and five practice exercises.
 //
 // Drawn as flat 2D diagrams: one small set of 9 app users on a real scatter,
 // used all the way through, plus make_moons / make_blobs clouds. Every output
 // below was printed by Python 3.11 with NumPy 1.25.2, scikit-learn 1.3.0 and
 // SciPy 1.11.3 (run, not typed); the snippets ran in this order, and the
 // coloured dots are the labels those runs returned.
+// The practice solutions (part 12) ran later with Python 3.13, NumPy 2.5.5,
+// scikit-learn 1.10.0; their answers are printed under them.
 
 import type { Lesson } from '../types';
 import { bar, code as codeBox, col, output, plane, row, table, type Tone } from '../views';
@@ -140,6 +143,34 @@ print(S[1, 2].round(2), S[7, 8].round(2))
 near = km.transform(V).argmin(axis=0)
 for i in near:
     print(i, docs[i])`],
+  ["practice", "# 12. practice: solutions (each runs on its own)", `# P1. two distances by hand
+import numpy as np
+a, b = np.array([1, 2]), np.array([6, 8])
+print("P1 euclidean", round(float(np.linalg.norm(a - b)), 2), "manhattan", int(np.abs(a - b).sum()))
+
+# P2. move a centre by hand
+group = np.array([[6, 8], [7, 9], [8, 8]])
+print("P2 new centre", group.mean(axis=0).round(2))
+
+# P3. elbow and silhouette on 3 blobs
+from sklearn.cluster import KMeans, DBSCAN, AgglomerativeClustering
+from sklearn.datasets import make_blobs, make_moons
+from sklearn.metrics import silhouette_score, adjusted_rand_score
+B, _ = make_blobs(n_samples=300, centers=3, cluster_std=0.8, random_state=7)
+for k in [2, 3, 4, 5]:
+    km = KMeans(n_clusters=k, n_init=10, random_state=0).fit(B)
+    print("P3 k", k, "inertia", round(km.inertia_), "silhouette", round(float(silhouette_score(B, km.labels_)), 3))
+
+# P4. DBSCAN: eps decides everything
+M, m_true = make_moons(n_samples=300, noise=0.06, random_state=0)
+for eps in [0.05, 0.2, 0.5]:
+    lab = DBSCAN(eps=eps, min_samples=5).fit_predict(M)
+    print("P4 eps", eps, "clusters", len(set(lab) - {-1}), "noise points", int((lab == -1).sum()))
+
+# P5. linkage: ward vs single on the moons
+for link in ["ward", "single"]:
+    lab = AgglomerativeClustering(n_clusters=2, linkage=link).fit_predict(M)
+    print("P5", link, "agreement with the true moons (ARI)", round(adjusted_rand_score(m_true, lab), 2))`],
 ];
 const OUT: Record<string, string> = {
   data: `(9, 2)
@@ -205,6 +236,17 @@ const OUT: Record<string, string> = {
 4 reset my password
 7 where is my parcel
 1 how do I get a refund`,
+  practice: `P1 euclidean 7.81 manhattan 11
+P2 new centre [7.   8.33]
+P3 k 2 inertia 3088 silhouette 0.762
+P3 k 3 inertia 367 silhouette 0.832
+P3 k 4 inertia 321 silhouette 0.673
+P3 k 5 inertia 278 silhouette 0.489
+P4 eps 0.05 clusters 10 noise points 243
+P4 eps 0.2 clusters 2 noise points 0
+P4 eps 0.5 clusters 1 noise points 0
+P5 ward agreement with the true moons (ARI) 0.3
+P5 single agreement with the true moons (ARI) 1.0`,
 };
 /** make_moons(200, noise=0.06, random_state=0): x, y, KMeans label, DBSCAN label. */
 const MOONS: [number, number, number, number][] = [[0.81,0.52,1,0],[1.62,-0.4,1,1],[-0.03,0.27,0,1],[-1.03,-0.1,0,0],[1.77,-0.18,1,1],[1.89,-0.05,1,1],[0.97,0.22,1,0],[0.89,-0.49,1,1],[0.89,0.36,1,0],[1.12,-0.54,1,1],[-0.36,0.81,0,0],[0.24,-0.24,0,1],[1.81,-0.14,1,1],[1.23,-0.39,1,1],[-0.82,0.66,0,0],[0.98,0.21,1,0],[0.55,0.89,0,0],[0.33,-0.3,1,1],[0.34,0.88,0,0],[-0.79,0.84,0,0],[1.94,0.01,1,1],[0.86,-0.47,1,1],[0.21,1.0,0,0],[1.29,-0.35,1,1],[-0.27,1.04,0,0],[0.24,-0.06,0,1],[1.86,-0.1,1,1],[1.88,0.04,1,1],[0.15,-0.07,0,1],[0.13,0.88,0,0],[0.89,0.53,1,0],[-0.24,0.81,0,0],[0.98,-0.46,1,1],[0.04,0.2,0,1],[0.76,0.68,1,0],[1.9,0.22,1,1],[0.44,-0.22,1,1],[0.96,0.09,1,0],[-0.84,0.53,0,0],[-0.05,0.37,0,1],[0.56,-0.43,1,1],[-0.43,0.86,0,0],[0.65,0.71,0,0],[0.11,0.06,0,1],[1.55,-0.34,1,1],[-0.36,0.96,0,0],[1.03,0.18,1,0],[-0.72,0.65,0,0],[0.16,-0.12,0,1],[0.88,-0.46,1,1],[-0.71,0.81,0,0],[0.34,-0.2,1,1],[2.0,0.04,1,1],[-0.89,0.06,0,0],[1.06,-0.5,1,1],[0.76,0.65,1,0],[0.54,0.72,0,0],[1.22,-0.48,1,1],[0.24,0.94,0,0],[-0.21,1.0,0,0],[0.33,-0.28,1,1],[-1.02,0.18,0,0],[1.77,-0.14,1,1],[0.88,0.52,1,0],[1.1,-0.46,1,1],[-1.09,0.24,0,0],[-0.16,1.02,0,0],[1.48,-0.38,1,1],[0.05,0.97,0,0],[-0.94,0.47,0,0],[0.66,-0.47,1,1],[-1.0,0.43,0,0],[0.43,-0.47,1,1],[-0.16,0.54,0,1],[0.81,-0.42,1,1],[-0.95,0.39,0,0],[0.06,0.18,0,1],[0.93,0.41,1,0],[0.6,0.79,0,0],[0.73,-0.35,1,1],[1.99,0.12,1,1],[-0.05,0.97,0,0],[0.64,-0.51,1,1],[2.01,0.46,1,1],[0.02,0.24,0,1],[-0.35,1.05,0,0],[0.94,0.04,1,0],[-0.35,0.96,0,0],[0.6,-0.4,1,1],[1.99,0.39,1,1],[0.36,0.93,0,0],[1.0,0.36,1,0],[1.99,0.25,1,1],[-0.67,0.77,0,0],[2.01,0.36,1,1],[1.78,-0.11,1,1],[1.74,-0.23,1,1],[0.42,-0.26,1,1],[-1.03,0.25,0,0],[0.06,0.07,0,1],[1.31,-0.6,1,1],[1.98,0.32,1,1],[0.04,1.09,0,0],[1.04,-0.03,1,0],[-0.88,0.34,0,0],[0.09,0.31,0,1],[-0.99,0.1,0,0],[-0.48,0.97,0,0],[1.55,-0.35,1,1],[0.23,0.88,0,0],[-0.59,0.8,0,0],[0.04,1.03,0,0],[-0.03,1.08,0,0],[-0.84,0.39,0,0],[0.93,0.37,1,0],[1.45,-0.52,1,1],[0.58,0.66,0,0],[1.95,0.14,1,1],[0.58,-0.4,1,1],[0.73,0.49,1,0],[0.87,0.56,1,0],[-0.69,0.56,0,0],[-0.04,0.33,0,1],[-0.02,0.99,0,0],[-0.08,0.41,0,1],[-0.8,0.69,0,0],[0.91,0.03,1,0],[0.19,0.05,0,1],[1.33,-0.39,1,1],[1.98,0.52,1,1],[1.0,0.29,1,0],[-0.54,0.75,0,0],[-1.02,0.47,0,0],[0.24,-0.16,0,1],[1.22,-0.39,1,1],[1.59,-0.16,1,1],[1.15,-0.39,1,1],[-1.02,0.21,0,0],[2.02,0.5,1,1],[0.88,0.4,1,0],[0.09,-0.0,0,1],[-0.01,0.48,0,1],[0.45,0.96,0,0],[-0.38,0.98,0,0],[-0.43,0.88,0,0],[1.02,0.07,1,0],[0.24,0.03,0,1],[1.34,-0.45,1,1],[0.26,1.03,0,0],[-0.01,0.23,0,1],[0.48,-0.37,1,1],[1.68,-0.37,1,1],[0.84,0.45,1,0],[0.34,0.9,0,0],[0.6,-0.35,1,1],[-0.19,0.96,0,0],[1.26,-0.47,1,1],[0.33,-0.16,1,1],[0.54,0.96,0,0],[0.65,0.78,0,0],[0.17,0.04,0,1],[1.12,-0.51,1,1],[0.61,0.84,0,0],[1.48,-0.32,1,1],[0.41,-0.39,1,1],[1.66,-0.08,1,1],[0.47,0.86,0,0],[0.69,-0.41,1,1],[1.56,-0.35,1,1],[0.94,-0.59,1,1],[0.62,0.85,0,0],[-1.09,0.03,0,0],[-0.92,0.53,0,0],[-0.74,0.5,0,0],[0.15,0.03,0,1],[0.94,-0.44,1,1],[1.82,0.42,1,1],[-0.67,0.68,0,0],[-0.73,0.59,0,0],[0.58,0.73,0,0],[1.48,-0.37,1,1],[-0.9,0.5,0,0],[1.93,0.19,1,1],[1.8,-0.29,1,1],[1.95,0.28,1,1],[0.34,0.99,0,0],[-0.15,0.88,0,0],[0.78,-0.53,1,1],[-0.88,0.37,0,0],[-0.63,0.79,0,0],[-0.93,0.39,0,0],[0.43,0.94,0,0],[0.81,0.52,1,0],[0.94,0.27,1,0],[-0.02,0.37,0,1],[-0.54,0.86,0,0],[1.86,0.24,1,1],[0.18,-0.01,0,1],[0.13,1.01,0,0],[1.61,-0.22,1,1]];
@@ -225,6 +267,32 @@ const linesOf = (key: string): number[] => {
 };
 const src = (key: string) => parts.find(([k]) => k === key)![2];
 const py = (key: string, label: string) => codeBox(src(key), 'python', label);
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const CL_QA = [
+  card('1. What is clustering, and how is it different from classification?', 'Clustering groups rows that have no label column; nobody says what the groups are, so the model finds them from distance alone (step 1). Classification learns from labelled rows to predict a known label. The cluster numbers 0, 1, 2 are just names: run again and they can swap.'),
+  card('2. Walk me through k-means.', 'Pick k start centres. Assign every row to its nearest centre (step 3), move each centre to the mean of its rows (step 4), repeat until nothing changes. On the 9 users it stopped after 3 rounds with inertia 8.0. It is fast and simple, but you must choose k.'),
+  card('3. Why must you scale before k-means?', 'Distance adds up the columns, so the column with the biggest numbers wins. Writing hours as minutes turned a distance of 1.41 into 60.0 and the groups followed video alone (step 2). StandardScaler gives each column the same say.'),
+  card('4. How do you choose k?', 'Plot inertia for several k and look for the elbow: here 72.3 at k = 2 drops to 8.0 at k = 3, then barely moves (step 5). Check the silhouette score too: 0.759 at k = 3 was the best. Then ask whether the groups make sense for the business.'),
+  card('5. What are inertia and the silhouette score?', 'Inertia is the sum of squared distances from each row to its centre; it always falls as k grows, down to 0 at one row per cluster, so never pick k by the lowest inertia. Silhouette compares each row’s own cluster with the next nearest one: from −1 to 1, higher is better.'),
+  card('6. Why k-means++ and n_init?', 'k-means only finds a local best, so bad start centres can get stuck: random seed 0 ended at inertia 79.83, seed 1 at 8.0 (step 6). k-means++ spreads the start centres out, and n_init runs several starts and keeps the lowest inertia.'),
+  card('7. When does k-means fail?', 'It assumes round groups of similar size. On two moons it scored ARI 0.26; with groups of 150 and 30 it drew 135 / 45 (step 7). It also cannot mark outliers, and every row must join some cluster.'),
+  card('8. How does DBSCAN work, and when would you use it?', 'A core point has at least min_samples neighbours within eps; clusters grow from core points, and points reached by none are noise, label −1 (step 8). Use it for odd shapes and when you want outliers flagged: it solved the moons, ARI 1.0. It needs no k, but eps must be tuned and it struggles when density varies.'),
+  card('9. Hierarchical clustering vs a Gaussian mixture?', 'Hierarchical merges the two closest groups again and again; the dendrogram shows every level, and you cut where the merge distance jumps (1.71 → 6.62, step 9). A Gaussian mixture gives soft groups: each row gets a probability per cluster and clusters can have different sizes and shapes (weights 0.84 / 0.16, step 10).'),
+  card('10. How do you check clusters, and use them in AI work?', 'With no labels: silhouette, stability across seeds, and looking at rows from each cluster. With some labels: adjusted Rand index (ARI). In AI work: cluster embeddings to find topics, remove near-duplicates (cosine 1.0 for tickets 1 and 2, step 11) and pick one example per cluster.'),
+];
+
+const CL_PRACTICE = [
+  card('1. Two distances by hand', 'Points (1, 2) and (6, 8). Compute the Euclidean and the Manhattan distance on paper.'),
+  card('2. Move a centre by hand', 'A cluster holds (6, 8), (7, 9) and (8, 8). Where does its centre move?'),
+  card('3. Elbow and silhouette together', 'Fit k-means for k = 2 to 5 on three blobs. Where is the elbow in inertia, and which k has the best silhouette? Do they agree?'),
+  card('4. DBSCAN: eps decides everything', 'On 300 moon points, try eps 0.05, 0.2 and 0.5 with min_samples=5. Count clusters and noise points each time. Which eps finds the two moons?'),
+  card('5. Linkage matters', 'Hierarchical clustering with ward and with single linkage on the moons. Which one follows the curved shapes? Measure with ARI against the true moons.'),
+  card('6. Say it out loud', 'Explain to a marketing manager, with no maths, how you would split 50,000 customers into groups, how you would pick the number of groups, and why the group numbers mean nothing on their own.', 'keep'),
+];
 
 // ---------------------------------------------------------------- drawing helpers
 /** Pixel position of a data point, the same maths plane() uses. */
@@ -742,6 +810,44 @@ export const lesson: Lesson = {
         col(py('ai', 'tickets.py'), output(OUT.ai, { title: 'Output', tone: (i) => (i === 1 ? 'hot' : i >= 2 ? 'keep' : '') })),
       );
     },
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about clustering',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'The most asked are 2 (walk me through k-means), 4 (how do you choose k) and 7 (when does it fail). Be ready to draw the assign → move loop on a whiteboard with a few points.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Never say inertia picks k on its own: it always falls as k grows, to 0 at one row per cluster. And never treat cluster 0 as meaning something fixed; after a rerun it can be another group.' },
+    view: () => row(col(...CL_QA.slice(0, 5)), col(...CL_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise before you look at the output. The answers were printed by running the solutions (part 12 of the code panel); they run on their own.',
+      'In exercise 3 the elbow and the silhouette agree on k = 3: inertia falls from 3,088 to 367, then only to 321, and the silhouette peaks at 0.832. On real data they often disagree, and then you look at the groups and decide.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Work it out by hand or write the code yourself.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing (the points, eps, the linkage) and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Rerun exercise 3 with cluster_std=2.5 so the blobs overlap. Does the elbow still show? Then fit a GaussianMixture with 3 components and look at predict_proba for the points between blobs.' },
+    lines: linesOf('practice'),
+    view: () => row(
+      col(...CL_PRACTICE),
+      col(py('practice', 'practice.py'), output(OUT.practice, { title: 'Answers', tone: (i) => (i === 3 ? 'keep' : i === 7 ? 'keep' : i === 10 ? 'keep' : i === 9 ? 'drop' : '') })),
+    ),
   },
   ],
 };
