@@ -1,6 +1,7 @@
 // 02 · Git & GitHub: version control, the three areas, commits and hashes,
 // diff, branches and HEAD, merging, conflicts, undoing, remotes (clone, push,
-// pull), forks and pull requests, and .gitignore for AI projects.
+// pull), forks and pull requests, .gitignore for AI projects, stash and rebase,
+// reset and reflog, then ten interview questions and five practice exercises.
 //
 // Drawn as flat 2D diagrams: the three areas as boxes, the history as commit
 // boxes with arrows to their parents, branch names and HEAD as labels that
@@ -8,7 +9,9 @@
 // in a throwaway repo with a demo identity (Ada, and Grace as a teammate).
 // "origin" is a local bare repository, so nothing went online. Hashes are
 // real but differ on every run. Only change: two long temp-folder paths are
-// shortened to ".../" (in the init and push lines).
+// shortened to ".../" (in the init and push lines). The stash, rebase, reset,
+// reflog and practice outputs were printed by git 2.43 in a second throwaway
+// repo (terminal colour codes removed).
 
 import type { Lesson } from '../types';
 import { arrow, code as codeBox, col, graph, output, row, table } from '../views';
@@ -320,6 +323,164 @@ $ git commit -m 'Ignore data, models and secrets'
  1 file changed, 3 insertions(+)
  create mode 100644 .gitignore`;
 
+// a fresh repo (git 2.43): stash, rebase, reset and reflog, then the practice
+const SH_STASH = `# a fresh repo: you are halfway through an edit on main
+git status -s
+git stash                     # put the edit aside
+git status -s
+git switch -c add-eval
+# eval.py: new file, staged
+git commit -m 'Add eval script'
+git switch main
+git stash pop -q              # take the edit back
+git status -s
+git commit -am 'Lower learning rate'
+git log --oneline --graph --all
+git switch add-eval
+git rebase main               # replay add-eval on top of main
+git log --oneline --graph --all`;
+const OUT_STASH = `$ git status -s
+ M train.py
+$ git stash
+Saved working directory and index state WIP on main: e443137 Add training script
+$ git status -s
+$ git switch -c add-eval
+Switched to a new branch 'add-eval'
+$ git commit -m 'Add eval script'
+[add-eval 89592e6] Add eval script
+ 1 file changed, 1 insertion(+)
+ create mode 100644 eval.py
+$ git switch main
+Switched to branch 'main'
+$ git stash pop -q
+$ git status -s
+ M train.py
+$ git commit -am 'Lower learning rate'
+[main 03f54c6] Lower learning rate
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+$ git log --oneline --graph --all
+* 89592e6 Add eval script
+| * 03f54c6 Lower learning rate
+|/  
+* e443137 Add training script
+$ git switch add-eval
+Switched to branch 'add-eval'
+$ git rebase main
+Successfully rebased and updated refs/heads/add-eval.
+$ git log --oneline --graph --all
+* 0b0967b Add eval script
+* 03f54c6 Lower learning rate
+* e443137 Add training script`;
+
+const SH_RESET = `git commit -qam 'WIP'
+git commit -qam 'WIP again'
+git log --oneline -3
+git reset --soft HEAD~2       # undo 2 commits, keep the changes staged
+git status -s
+git commit -qm 'Train for 8 epochs'
+git log --oneline -3
+git reset --hard HEAD~1       # undo the commit AND the changes
+git log --oneline -2
+git reflog -3                 # every place HEAD has been
+git reset --hard HEAD@{1}     # back to before the hard reset
+git log --oneline -2`;
+const OUT_RESET = `$ git commit -qam 'WIP'
+$ git commit -qam 'WIP again'
+$ git log --oneline -3
+ea9fd72 WIP again
+eba6ab8 WIP
+03f54c6 Lower learning rate
+$ git reset --soft HEAD~2
+$ git status -s
+M  train.py
+$ git commit -qm 'Train for 8 epochs'
+$ git log --oneline -3
+65689a2 Train for 8 epochs
+03f54c6 Lower learning rate
+e443137 Add training script
+$ git reset --hard HEAD~1
+HEAD is now at 03f54c6 Lower learning rate
+$ git log --oneline -2
+03f54c6 Lower learning rate
+e443137 Add training script
+$ git reflog -3
+03f54c6 HEAD@{0}: reset: moving to HEAD~1
+65689a2 HEAD@{1}: commit: Train for 8 epochs
+03f54c6 HEAD@{2}: reset: moving to HEAD~2
+$ git reset --hard HEAD@{1}
+HEAD is now at 65689a2 Train for 8 epochs
+$ git log --oneline -2
+65689a2 Train for 8 epochs
+03f54c6 Lower learning rate`;
+
+const SH_PRACTICE = `# P1: undo the last commit, keep the work
+git reset --soft HEAD~1
+git status -s
+git commit -qm 'Log the loss'
+# P2: copy one commit onto another branch
+git switch -qc hotfix HEAD~3
+git cherry-pick main
+git log --oneline -2
+git switch -q main
+# P3: find the commit that broke the learning rate
+git bisect start main main~5
+git bisect run grep -q 'lr = 0.01' train.py | grep 'first bad commit'
+git log --oneline -1 c0b3e2e
+git bisect reset
+# P4: undo it without rewriting history
+git revert --no-edit c0b3e2e
+cat train.py
+# P5: stop tracking a secret that was committed
+git rm --cached -q .env
+echo .env >> .gitignore
+git add .gitignore
+git commit -qm 'Stop tracking .env'
+git ls-files .env
+git status -s`;
+const OUT_PRACTICE = `# P1
+$ git reset --soft HEAD~1
+$ git status -s
+A  f5.txt
+$ git commit -qm 'Log the loss'
+# P2
+$ git switch -qc hotfix HEAD~3
+$ git cherry-pick main
+[hotfix fff6667] Log the loss
+ Date: Tue Dec 15 15:08:44 2026 +0000
+ 1 file changed, 1 insertion(+)
+ create mode 100644 f5.txt
+$ git log --oneline -2
+fff6667 Log the loss
+6a8b98a Add eval script
+$ git switch -q main
+# P3
+$ git bisect start main main~5
+Bisecting: 2 revisions left to test after this (roughly 1 step)
+[6a8b98abdd78930d2dd2147a0598ccefe860bfee] Add eval script
+$ git bisect run grep -q 'lr = 0.01' train.py | grep 'first bad commit'
+c0b3e2ec09b6ebe97d8878f7f7184f1f147c3d45 is the first bad commit
+bisect found first bad commit
+$ git log --oneline -1 c0b3e2e
+c0b3e2e Try a bigger learning rate
+$ git bisect reset
+Previous HEAD position was c0b3e2e Try a bigger learning rate
+Switched to branch 'main'
+# P4
+$ git revert --no-edit c0b3e2e
+[main 1ae72b8] Revert "Try a bigger learning rate"
+ Date: Tue Dec 15 15:08:44 2026 +0000
+ 2 files changed, 1 insertion(+), 2 deletions(-)
+ delete mode 100644 f3.txt
+$ cat train.py
+lr = 0.01
+# P5
+$ git rm --cached -q .env
+$ echo .env >> .gitignore
+$ git add .gitignore
+$ git commit -qm 'Stop tracking .env'
+$ git ls-files .env
+$ git status -s`;
+
 // ---------------------------------------------------------------- code panel
 // The whole lesson as one shell session; each step lights up its own block.
 const parts: [string, string][] = [
@@ -334,6 +495,9 @@ const parts: [string, string][] = [
   ['# remotes: push, clone, pull', SH_REMOTE],
   ['# GitHub: branch, push, pull request', SH_PR],
   ['# .gitignore: data, models, secrets', SH_IGNORE],
+  ['# stash and rebase', SH_STASH],
+  ['# reset and reflog', SH_RESET],
+  ['# practice: a throwaway repo with six commits', SH_PRACTICE],
 ];
 const code = parts.map(([h, s]) => `${h}\n${s}`).join('\n\n');
 /** Code-panel lines of part k (its comment line and its snippet). */
@@ -356,6 +520,32 @@ const cm = (id: string, x: number, y: number, msg?: string, tone?: Tone, up = fa
 const lbl = (id: string, x: number, y: number, tone: Tone = 'b', w = 66): GraphNode => ({ id, x, y, box: w, label: id, tone });
 /** An arrow from a child to its parent commit, or from a label to what it points at. */
 const to = (from: string, toId: string, tone?: Tone, label?: string): GraphEdge => ({ from, to: toId, dir: true, tone, label });
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const GIT_QA = [
+  card('1. Git versus GitHub?', 'Git is the version-control tool on your computer: commits, branches, history. GitHub is a website that hosts a copy of the repository and adds pull requests, reviews, issues and Actions (steps 1 and 10).'),
+  card('2. Walk me through the three areas.', 'Working folder (your edits), staging area (what goes into the next commit, via git add), and the repository (saved commits). git status -s shows the first two letters side by side (steps 2 and 3).'),
+  card('3. Merge versus rebase?', 'Merge joins two lines with a merge commit and keeps history as it happened (step 6). Rebase replays your commits on top of the other branch: a straight line, but new hashes, 89592e6 became 0b0967b (step 12). Rebase your own branch; merge shared ones.'),
+  card('4. How do you resolve a merge conflict?', 'Git stops and marks the clash with &lt;&lt;&lt;&lt;&lt;&lt;&lt;, ======= and &gt;&gt;&gt;&gt;&gt;&gt;&gt;. Open the file, keep the right lines, delete the markers, git add it, then commit (step 7). Talk to whoever wrote the other side if the right answer is unclear.'),
+  card('5. reset, revert or restore?', 'restore undoes file edits; revert adds a new commit that cancels an old one, safe on shared branches (step 8); reset moves the branch back, --soft keeps changes staged, --hard deletes them (step 13). Never reset commits others already pulled.'),
+  card('6. You ran git reset --hard by mistake. Now what?', 'Open git reflog: it lists every place HEAD has been. Find the lost commit, here HEAD@{1} = 65689a2, and git reset --hard HEAD@{1} (step 13). Only edits that were never committed are truly gone.'),
+  card('7. git fetch versus git pull?', 'fetch downloads new commits into origin/main but leaves your branch alone; pull is fetch plus merge (or rebase with --rebase) into your branch (step 9). Fetch first when you want to look before you mix.'),
+  card('8. What does git stash do?', 'It shelves uncommitted changes and cleans the folder, so you can switch branches; git stash pop brings them back (step 12). git stash list shows the shelf.'),
+  card('9. How do you find which commit broke something?', 'git bisect: mark one bad and one good commit and Git halves the range each round, like binary search. git bisect run with a test command does it alone: it found “Try a bigger learning rate” (practice 3). Then git revert it (practice 4).'),
+  card('10. You committed a secret. What do you do?', 'First revoke the key: anyone who saw it can use it. Then git rm --cached .env and add it to .gitignore (practice 5); the secret is still in old commits, so rewrite history with a tool like git filter-repo and force-push if it reached GitHub. Prevent it with .gitignore from day one (step 11).'),
+];
+
+const GIT_PRACTICE = [
+  card('1. Undo a commit, keep the work', 'Your last commit was premature. Undo it but keep its changes staged, then commit again. Which reset flag, and what does git status -s show in between?'),
+  card('2. Copy one commit', 'Make a branch hotfix three commits back, then copy only main’s newest commit onto it with cherry-pick. Why does it get a new hash?'),
+  card('3. Find the bad commit', 'Six commits; somewhere lr = 0.01 became lr = 10. Use git bisect run with grep to find the first bad commit without checking each by hand.'),
+  card('4. Undo it safely', 'Cancel the bad commit from exercise 3 without rewriting history. What does train.py say afterwards?'),
+  card('5. Stop tracking a secret', '.env was committed by mistake. Stop tracking it but keep the file on disk, and make sure Git ignores it from now on.'),
+  card('6. Say it out loud', 'Explain to a teammate the difference between merge and rebase, and when rebasing would hurt the team.', 'keep'),
+];
 
 // ---------------------------------------------------------------- lesson
 export const lesson: Lesson = {
@@ -865,6 +1055,126 @@ export const lesson: Lesson = {
       col(
         sh(OUT_IGNORE, 'Output', (i, l) => (i >= 1 && i <= 3 ? 'null' : /^\.gitignore:/.test(l) ? 'keep' : '')),
       ),
+    ),
+  },
+  {
+    label: 'Stash & rebase',
+    title: 'Stash an edit, then rebase instead of merge',
+    kind: 'Step',
+    body: [
+      'A fresh repo. You are halfway through an edit to train.py when something else needs doing. <code>git stash</code> puts the unfinished edit on a shelf and leaves the folder clean; <code>git stash pop</code> takes it back off later, on any branch.',
+      'Now main and add-eval have both moved on from the same commit, so the history splits (first log). A merge would join them with a merge commit. <code>git rebase main</code> does something else: it <strong>replays</strong> add-eval’s commits on top of the newest main, giving one straight line (second log).',
+      'Look at the hash: “Add eval script” was 89592e6 and is now <strong>0b0967b</strong>. Rebase makes new commits and throws the old ones away. That is fine on your own branch, but never rebase commits other people already pulled, because their copies still have the old ones.',
+    ],
+    example: { steps: [
+      '<code> M train.py</code> → git stash → status is clean.',
+      'Commit on add-eval (89592e6), back to main, stash pop, commit 03f54c6: two lines from e443137.',
+      'git rebase main on add-eval → its commit is replayed after 03f54c6.',
+      'One straight line: e443137 → 03f54c6 → <strong>0b0967b</strong> (new hash).',
+    ] },
+    plain: [
+      { term: 'stash', means: 'Put unfinished, uncommitted changes aside on a shelf, and bring them back later with stash pop.', everyday: 'Sliding a half-done puzzle into a drawer to clear the table.', ai: 'Pause a half-tuned config to fix an urgent bug on main.' },
+      { term: 'rebase', means: 'Replay a branch’s commits on top of another branch, making new commits and a straight history.', everyday: 'Rewriting your notes as if you had started after the latest meeting.', ai: 'Bring your experiment branch up to date with main before opening a pull request.' },
+      { term: 'rewriting history', means: 'Replacing commits with new ones (new hashes), as rebase and reset do.', everyday: 'Reprinting a book with changes: old copies no longer match the new one.', ai: 'Logged runs point at hashes; rewritten hashes break that link.' },
+    ],
+    note: { title: 'Golden rule', text: 'Rebase only your own branch, before others use it. On a shared branch, merge. “Squash and merge” on GitHub does a similar clean-up for you when a pull request lands.' },
+    lines: block(11),
+    facts: [
+      { label: 'stash', value: 'edit put aside' },
+      { label: 'Before rebase', value: '2 lines' },
+      { label: 'After', value: '1 straight line', hot: true },
+      { label: 'Old → new hash', value: '89592e6 → 0b0967b' },
+    ],
+    view: () => col(
+      row(
+        graph({ w: 330, h: 150, title: 'before: two lines',
+          nodes: [cm('e443137', 50, 75), cm('03f54c6', 180, 30, 'Lower learning rate', '', true), cm('89592e6', 180, 120, 'Add eval script', 'a'),
+            lbl('main', 285, 30, 'b', 56), lbl('add-eval', 285, 120, 'a', 72)],
+          edges: [to('03f54c6', 'e443137'), to('89592e6', 'e443137'), to('main', '03f54c6', 'b'), to('add-eval', '89592e6', 'a')] }),
+        graph({ w: 440, h: 110, title: 'after git rebase main: one line',
+          nodes: [cm('e443137', 50, 60), cm('03f54c6', 170, 60), cm('0b0967b', 290, 60, 'Add eval script', 'keep'), lbl('add-eval', 395, 60, 'hot', 72)],
+          edges: [to('03f54c6', 'e443137'), to('0b0967b', '03f54c6', 'keep'), to('add-eval', '0b0967b', 'hot')] }),
+      ),
+      row(
+        codeBox(SH_STASH, 'bash', 'terminal'),
+        sh(OUT_STASH, 'Output', (_i, l) => (/Successfully rebased|0b0967b/.test(l) ? 'keep' : /89592e6/.test(l) ? 'a' : '')),
+      ),
+    ),
+  },
+  {
+    label: 'Reset & reflog',
+    title: 'Reset moves the branch; reflog remembers everything',
+    kind: 'Step',
+    body: [
+      '<code>git reset</code> moves the current branch back to an older commit. What happens to the work in between depends on the flag. <code>--soft</code> keeps it <strong>staged</strong>: two messy “WIP” commits become one clean “Train for 8 epochs”. <code>--mixed</code> (the default) keeps it but unstaged. <code>--hard</code> <strong>throws it away</strong>, from the folder too.',
+      'A hard reset looks final, but Git keeps a diary of every place HEAD has been: the <strong>reflog</strong>. It shows 65689a2 one move ago, as HEAD@{1}. <code>git reset --hard HEAD@{1}</code> brings the lost commit straight back.',
+      'Compare with revert from the Undo step: revert adds a new commit and is safe on shared branches; reset rewrites your branch and is for local clean-up before you push.',
+    ],
+    example: { steps: [
+      'Two commits: WIP (eba6ab8), WIP again (ea9fd72).',
+      'reset --soft HEAD~2 → <code>M&nbsp; train.py</code> still staged → commit once: 65689a2.',
+      'reset --hard HEAD~1 → 65689a2 vanishes from the log.',
+      'reflog: HEAD@{1} = 65689a2 → reset --hard HEAD@{1} → <strong>back</strong>.',
+    ] },
+    plain: [
+      { term: 'reset --soft / --mixed / --hard', means: 'Move the branch back; soft keeps changes staged, mixed keeps them unstaged, hard deletes them.', everyday: 'Tearing pages out of a notebook: keep them in a folder, on the desk, or in the bin.', ai: 'Squash messy experiment commits into one clean one before a pull request.' },
+      { term: 'reflog', means: 'Git’s private diary of every commit HEAD pointed at, kept for about 90 days by default.', everyday: 'A browser history that still has the page you closed.', ai: 'Rescue a training script you reset away by mistake.' },
+      { term: 'HEAD~2 / HEAD@{1}', means: 'HEAD~2 is two commits back in history; HEAD@{1} is where HEAD was one move ago.', everyday: '“Two chapters back” versus “the page I was on before I jumped”.', ai: 'Quick ways to name a commit without copying its hash.' },
+    ],
+    note: { title: 'In AI work', text: 'Only uncommitted work is truly lost by reset --hard: Git never saved it. Commit often, even as WIP, then tidy up with reset --soft before you push.' },
+    lines: block(12),
+    facts: [
+      { label: 'WIP commits', value: '2 → 1', hint: 'reset --soft' },
+      { label: 'reset --hard', value: 'commit gone' },
+      { label: 'reflog HEAD@{1}', value: '65689a2', hot: true },
+      { label: 'Recovered', value: 'yes' },
+    ],
+    view: () => row(
+      col(
+        table({ title: 'git reset, three ways', cols: ['flag', 'branch moves', 'changes are'], wave: true,
+          rows: [['--soft', 'yes', 'kept, staged'], ['--mixed (default)', 'yes', 'kept, unstaged'], ['--hard', 'yes', 'thrown away']],
+          rowTone: (i) => (i === 2 ? 'drop' : i === 0 ? 'keep' : '') }),
+        codeBox(SH_RESET, 'bash', 'terminal'),
+      ),
+      sh(OUT_RESET, 'Output', (_i, l) => (/HEAD@\{1\}|is now at 65689a2/.test(l) ? 'keep' : /^65689a2 Train/.test(l) ? 'hot' : '')),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about Git',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise whose output proves it.',
+      'The most asked are 3 (merge versus rebase), 4 (conflicts) and 5 (reset, revert or restore). Story questions are common too, like 6 and 10: say the steps in order, calmly, and mention what you would do to stop it happening again.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what the command does in one plain sentence.',
+      'Give an example from this lesson’s output.',
+      'Say when you would use it on a real team.',
+      'Name the risk: rewritten history, lost edits, a leaked secret.',
+    ] },
+    note: { title: 'Watch out', text: 'Never force-push a shared branch without telling the team. It replaces history everyone else has, and their next pull fails or brings the old commits back.' },
+    view: () => row(col(...GIT_QA.slice(0, 5)), col(...GIT_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Make a throwaway repo with six commits (or use any test repo) and run each exercise before you look at the answer. The answers were printed by running the commands in the last part of the code panel, with git 2.43.',
+      'Exercises 3 and 4 are one real story: bisect finds the commit that set the learning rate to 10 in one round of halving plus a test, and revert cancels it without touching history. train.py says lr = 0.01 again.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Say what you expect git status or git log to show before you run it.',
+      'Type the commands yourself; don’t paste.',
+      'Compare with the output for that exercise (they start # P1 … # P5).',
+      'Undo it again and try another way: reset --mixed, revert a different commit.',
+    ] },
+    note: { title: 'Stretch', text: 'Make two commits on a branch, then squash them into one with git rebase -i HEAD~2 (change the second line from pick to squash). Compare the result with reset --soft from step 13.' },
+    lines: block(13),
+    view: () => row(
+      col(...GIT_PRACTICE),
+      col(codeBox(SH_PRACTICE, 'bash', 'practice.sh'), sh(OUT_PRACTICE, 'Answers', (_i, l) => (l.startsWith('# P') ? 'hot' : /first bad commit|^lr = 0.01/.test(l) ? 'keep' : ''))),
     ),
   },
   ],
