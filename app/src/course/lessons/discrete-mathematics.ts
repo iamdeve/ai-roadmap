@@ -1,10 +1,13 @@
 // 01 · Discrete Mathematics: sets, logic, XOR, combinations, graphs and their
-// matrices, breadth-first search, directed graphs, trees, counting and growth.
+// matrices, breadth-first and depth-first search, the cheapest path
+// (Dijkstra), directed graphs, trees, counting and growth, then ten interview
+// questions and five practice exercises.
 //
 // Drawn as flat 2D diagrams: sets as a Venn diagram, logic as truth tables,
 // graphs as real nodes and edges, growth on a coordinate plane. Every output
 // below was printed by Python 3.11 with NumPy 1.25 and scikit-learn 1.3
-// (run, not typed).
+// (run, not typed); the DFS / Dijkstra step and the practice ran with
+// Python 3.13.
 
 import type { Lesson } from '../types';
 import { code as codeBox, col, fn, graph, output, plane, row, table, venn } from '../views';
@@ -95,6 +98,85 @@ E → queue ['F']
 F → queue []
 {'A': 0, 'B': 1, 'C': 1, 'D': 2, 'E': 2, 'F': 3}`;
 
+const PY_DFS = `def dfs(n, seen=None):                 # go deep first, then back up
+    seen = seen if seen is not None else []
+    seen.append(n)
+    for m in G[n]:
+        if m not in seen:
+            dfs(m, seen)
+    return seen
+print(dfs("A"))
+
+import heapq
+W = {("A", "B"): 4, ("A", "C"): 1, ("B", "D"): 1, ("C", "D"): 2,
+     ("B", "E"): 5, ("D", "E"): 1, ("E", "F"): 2}
+cost = lambda p, q: W.get((p, q)) or W[(q, p)]
+
+def dijkstra(start):                   # always grow the cheapest node next
+    best, prev, heap = {start: 0}, {}, [(0, start)]
+    while heap:
+        d, n = heapq.heappop(heap)
+        if d > best[n]:
+            continue
+        for m in G[n]:
+            nd = d + cost(n, m)
+            if nd < best.get(m, float("inf")):
+                best[m], prev[m] = nd, n
+                heapq.heappush(heap, (nd, m))
+    return best, prev
+best, prev = dijkstra("A")
+print(best)
+path, n = ["F"], "F"
+while n != "A":
+    n = prev[n]; path.append(n)
+print(path[::-1], best["F"])
+print("BFS path A-B-E-F costs", cost("A", "B") + cost("B", "E") + cost("E", "F"))`;
+const OUT_DFS = `['A', 'B', 'D', 'C', 'E', 'F']
+{'A': 0, 'B': 4, 'C': 1, 'D': 3, 'E': 4, 'F': 6}
+['A', 'C', 'D', 'E', 'F'] 6
+BFS path A-B-E-F costs 11`;
+
+const PY_PRACTICE = `from itertools import combinations
+from math import comb, factorial, ceil, log2
+from graphlib import TopologicalSorter, CycleError
+
+# P1. sets: how alike are two sentences? (Jaccard = shared / all)
+a = set("the cat sat on the mat".split())
+b = set("the dog sat on the log".split())
+print("P1 shared", sorted(a & b), "all", len(a | b), "Jaccard", round(len(a & b) / len(a | b), 2))
+
+# P2. counting: pairs among 8 tokens, orders of 8, teams of 3 from 10
+print("P2 pairs", comb(8, 2), "orders", factorial(8), "teams", comb(10, 3), len(list(combinations(range(10), 3))))
+
+# P3. logic: when is (rain AND NOT umbrella) true?
+for rain in (0, 1):
+    for umbrella in (0, 1):
+        print("P3 rain", rain, "umbrella", umbrella, "-> wet", int(rain and not umbrella))
+
+# P4. a pipeline with a loop cannot be ordered
+steps = {"train": {"clean"}, "clean": {"load"}, "evaluate": {"train"}}
+print("P4 order", list(TopologicalSorter(steps).static_order()))
+steps["load"] = {"evaluate"}                # now load waits for evaluate: a cycle
+try:
+    list(TopologicalSorter(steps).static_order())
+except CycleError:
+    print("P4 cycle found: no valid order")
+
+# P5. growth: worst-case steps to find one item among n
+for n in [1_000, 1_000_000, 1_000_000_000]:
+    print("P5 n", n, "linear search", n, "binary search", ceil(log2(n)))`;
+const OUT_PRACTICE = `P1 shared ['on', 'sat', 'the'] all 7 Jaccard 0.43
+P2 pairs 28 orders 40320 teams 120 120
+P3 rain 0 umbrella 0 -> wet 0
+P3 rain 0 umbrella 1 -> wet 0
+P3 rain 1 umbrella 0 -> wet 1
+P3 rain 1 umbrella 1 -> wet 0
+P4 order ['load', 'clean', 'train', 'evaluate']
+P4 cycle found: no valid order
+P5 n 1000 linear search 1000 binary search 10
+P5 n 1000000 linear search 1000000 binary search 20
+P5 n 1000000000 linear search 1000000000 binary search 30`;
+
 const PY_DAG = `from graphlib import TopologicalSorter
 dag = {"mul": ["x", "W"], "add": ["mul", "b"],
        "relu": ["add"], "loss": ["relu", "t"]}
@@ -163,10 +245,12 @@ const parts: [string, string][] = [
   ['# graphs: nodes and who they link to', PY_GRAPH],
   ['# the same graph as an adjacency matrix', PY_ADJ],
   ['# breadth-first search: ring by ring', PY_BFS],
+  ['# depth-first search, and the cheapest path with costs', PY_DFS],
   ['# a directed acyclic graph: a tiny network', PY_DAG],
   ['# a tree: each question splits the data', PY_TREE],
   ['# counting: n yes/no choices give 2**n', PY_COUNT],
   ['# growth: how the work scales with n', PY_GROWTH],
+  ['# practice: solutions (each runs on its own)', PY_PRACTICE],
 ];
 const HEAD = 'import numpy as np\n\n';
 const code = HEAD + parts.map(([h, s]) => `${h}\n${s}`).join('\n\n');
@@ -235,6 +319,32 @@ function choiceTree(): string {
   }
   return graph({ w: 400, h: 230, r: 18, nodes, edges, title: '3 choices → 8 outcomes' });
 }
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const DM_QA = [
+  card('1. What is Jaccard similarity, and where is it used?', 'Shared items divided by all distinct items: two documents share 2 of 6 words, so 0.33 (step 1). Used to find near-duplicate documents, compare tag sets, and score how well a search result matches.'),
+  card('2. Why can’t one neuron learn XOR?', 'XOR is 1 when exactly one input is 1. No single straight line splits those points, and one neuron draws one line. Two lines, a hidden layer of two neurons, solve it (step 3). This is why networks need hidden layers.'),
+  card('3. Combinations vs permutations?', 'Combinations ignore order, permutations count it. Pairs of 5 tokens: C(5, 2) = 10; orders of 5: 5! = 120 (step 4). Pairs grow like n² / 2: 499,500 for 1,000 tokens, which is why attention gets expensive on long texts.'),
+  card('4. How do you store a graph, and the trade-off?', 'An adjacency list maps each node to its neighbours: small for sparse graphs. An adjacency matrix is n × n with a 1 per edge: 14 ones for 7 edges, symmetric when edges go both ways (step 6). Matrices are fast to check and suit GPUs, but use n² memory.'),
+  card('5. BFS vs DFS?', 'BFS uses a queue and visits ring by ring, so it finds the fewest hops: A to F in 3 (step 7). DFS uses a stack or recursion and goes deep first: A B D C E F (step 8). Both cost O(nodes + edges).'),
+  card('6. How do you find the cheapest path?', 'Dijkstra: keep a heap of nodes by cost, always expand the cheapest, update neighbours when a path through it is cheaper. A to F costs 6 by A C D E F, while BFS’s 3-hop path costs 11 (step 8). Needs non-negative costs.'),
+  card('7. What is a DAG, and why does deep learning care?', 'A directed acyclic graph: edges have a direction and there are no loops. A network’s computation is a DAG, so it can be run in topological order forward and differentiated in reverse order backward (step 9). A data pipeline with a loop has no valid order (practice 4).'),
+  card('8. How does a decision tree relate to trees in maths?', 'Each inner node asks a yes/no question, each leaf gives an answer. Depth d allows at most 2ᵈ leaves; the weather tree needed depth 2 and 3 leaves (step 10).'),
+  card('9. Why do counts like 2ⁿ matter?', 'n yes/no choices give 2ⁿ outcomes: 2⁴⁰ ≈ 1.1 trillion (step 11). Trying every subset of features or every word sequence is impossible, so AI uses greedy choices, beam search and sampling instead.'),
+  card('10. Explain Big-O with examples.', 'How work grows with input size n, ignoring constants. Binary search O(log n): 30 steps for a billion items; sorting O(n log n); comparing all pairs O(n²); all subsets O(2ⁿ) (step 12). Interviewers expect the Big-O of every solution you write.'),
+];
+
+const DM_PRACTICE = [
+  card('1. Jaccard by hand', '“the cat sat on the mat” vs “the dog sat on the log”, as sets of words. Which words are shared, how many distinct words in all, and what is the Jaccard score?'),
+  card('2. Counting', 'How many pairs among 8 tokens? How many orders of 8 items? How many teams of 3 from 10 people?'),
+  card('3. A truth table', 'You get wet when it rains AND you have NOT got an umbrella. Fill in all 4 rows.'),
+  card('4. Order a pipeline', 'load → clean → train → evaluate. Find a valid order, then add “load waits for evaluate”. What happens?'),
+  card('5. Growth', 'Worst-case steps to find one item among a thousand, a million and a billion, with linear search and with binary search.'),
+  card('6. Say it out loud', 'Explain to a web developer why a sat-nav does not just take the route with the fewest turns, and which algorithm it is close to.', 'keep'),
+];
 
 // ---------------------------------------------------------------- lesson
 export const lesson: Lesson = {
@@ -543,6 +653,54 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'DFS + cheapest path',
+    title: 'Depth-first search, and the cheapest path when edges cost',
+    kind: 'Step',
+    body: [
+      '<strong>Depth-first search</strong> (DFS) is BFS’s twin: instead of ring by ring, it follows one branch as deep as it can, then backs up to the last fork. It uses a <em>stack</em> (last in, first out), or just recursion, which keeps that stack for you. From A it visits <strong>A, B, D, C, E, F</strong>: down A → B → D → C, then back to D for E, then F.',
+      'Use BFS for the fewest hops; use DFS to visit everything, find cycles, or explore every option to the end (puzzles, file trees). Both take O(nodes + edges) time.',
+      'Real routes have costs: minutes, metres, money. Give each edge a weight (the numbers on the drawing). Fewest hops is no longer cheapest: BFS’s A → B → E → F costs 4 + 5 + 2 = <strong>11</strong>. <strong>Dijkstra’s algorithm</strong> always grows the cheapest node found so far, using a heap (a priority queue), and finds A → C → D → E → F: 4 hops, but cost <strong>6</strong>.',
+    ],
+    example: { title: 'Dijkstra, the first moves', steps: [
+      'Start: A costs 0. Neighbours: B 4, C 1.',
+      'Cheapest is C (1). Through C: D = 1 + 2 = 3.',
+      'Cheapest is D (3). Through D: B = 3 + 1 = 4 (no better), E = 3 + 1 = 4.',
+      'Then B and E (4). Through E: F = 4 + 2 = <strong>6</strong>. Done: F costs 6.',
+    ] },
+    note: { title: 'Watch out', text: 'Dijkstra needs costs of 0 or more. With negative costs it can be wrong; Bellman-Ford handles them. Maps add a guess of the distance left (A* search) to look at fewer nodes.' },
+    plain: [
+      { term: 'depth-first search (DFS)', means: 'Follow one path as deep as it goes, then back up to the last fork and try the next.', everyday: 'Exploring a maze by keeping one hand on the wall.', ai: 'Walks syntax trees, checks dependency graphs for cycles.' },
+      { term: 'stack / recursion', means: 'A stack: last in, first out. A function that calls itself keeps one on the call stack.', everyday: 'A pile of plates: you take the top one first.', ai: 'Deep recursion on big graphs can overflow; then use your own stack.' },
+      { term: 'weighted graph', means: 'Each edge carries a number: a cost, a distance or a time.', everyday: 'A road map with minutes on every road.', ai: 'Route planning, network flows, knowledge graphs with strengths.' },
+      { term: 'Dijkstra’s algorithm', means: 'Finds the cheapest path from one node to all others by always expanding the cheapest node found so far.', everyday: 'A sat-nav choosing the fastest route, not the one with fewest turns.', ai: 'Agents and planners pick the lowest-cost plan the same way.' },
+    ],
+    lines: block(7),
+    facts: [
+      { label: 'DFS order', value: 'A B D C E F' },
+      { label: 'Fewest hops A → F', value: '3', hint: 'cost 11' },
+      { label: 'Cheapest A → F', value: 'cost 6', hint: '4 hops', hot: true },
+      { label: 'Path', value: 'A C D E F' },
+    ],
+    view: () => {
+      const WT: Record<string, number> = { AB: 4, AC: 1, BD: 1, CD: 2, BE: 5, DE: 1, EF: 2 };
+      const CHEAP = ['AC', 'CD', 'DE', 'EF'];
+      const BEST: Record<string, number> = { A: 0, B: 4, C: 1, D: 3, E: 4, F: 6 };
+      return row(
+        col(
+          abGraph({ title: 'edge costs, cheapest path from A in green',
+            node: (n) => ({ sub: `cost ${BEST[n]}`, tone: n === 'F' ? 'keep' : '' }),
+            edge: (p, q) => ({ label: String(WT[p + q]), tone: CHEAP.includes(p + q) ? 'keep' : PATH.includes(p + q) ? 'a' : '' }), h: 200 }),
+          table({ title: 'two answers to “A to F”', cols: ['path', 'hops', 'cost'], lead: (i) => (i === 0 ? 'BFS' : 'Dijkstra'),
+            rows: [['A B E F', 3, 11], ['A C D E F', 4, 6]], rowTone: (i) => (i === 1 ? 'keep' : 'a') }),
+        ),
+        col(
+          codeBox(PY_DFS, 'python', 'dfs_dijkstra.py'),
+          output(OUT_DFS, { title: 'Output', tone: (i) => (i === 0 ? 'hot' : i === 2 ? 'keep' : i === 3 ? 'a' : '') }),
+        ),
+      );
+    },
+  },
+  {
     label: 'Directed',
     title: 'Directed graphs: the shape of a computation',
     kind: 'Concept',
@@ -563,7 +721,7 @@ export const lesson: Lesson = {
       { term: 'topological order', means: 'An order where each node comes after all the nodes it needs.', everyday: 'Socks before shoes.', ai: 'The forward pass runs the operations in this order.' },
       { term: 'forward / backward pass', means: 'Forward: compute the output. Backward: send slopes back to see how each input changes the loss.', everyday: 'Bake the cake, then work back to which ingredient made it too sweet.', ai: '<code>loss.backward()</code> does the backward pass for you.' },
     ],
-    lines: block(7),
+    lines: block(8),
     facts: [
       { label: 'Nodes', value: '8' },
       { label: 'Cycles', value: '0', hint: 'a DAG' },
@@ -618,7 +776,7 @@ export const lesson: Lesson = {
       { term: 'root / leaf', means: 'The root is the top node; a leaf has no children and holds the answer.', everyday: 'The first question in “20 questions” / the final guess.', ai: 'Each leaf of a decision tree is one prediction.' },
       { term: 'decision tree', means: 'A tree of yes/no questions about the data that ends in an answer.', everyday: '“Is it raining? Then is it windy?” → what to wear.', ai: 'Random forests and XGBoost combine hundreds of them.' },
     ],
-    lines: block(8),
+    lines: block(9),
     facts: [
       { label: 'Rows', value: '8' },
       { label: 'Depth', value: '2' },
@@ -666,7 +824,7 @@ export const lesson: Lesson = {
       { term: 'multiplication rule', means: 'If one choice has a options and the next has b, together they have a × b.', everyday: '3 shirts × 2 trousers = 6 outfits.', ai: '50,000 possible tokens at each of 10 steps: 50,000¹⁰ sentences.' },
       { term: '2ⁿ', means: '2 multiplied by itself n times: the outcomes of n yes/no choices.', everyday: '3 coin flips: 2 × 2 × 2 = 8 results.', ai: 'n binary features can be set 2ⁿ ways.' },
     ],
-    lines: block(9),
+    lines: block(10),
     facts: [
       { label: '2¹⁰', value: '1,024' },
       { label: '2²⁰', value: '≈ 1 million' },
@@ -704,7 +862,7 @@ export const lesson: Lesson = {
       'O(2ⁿ) from n = 30 to n = 40: 1,024 × more work, for only 10 more items.',
     ] },
     note: { title: 'Rule of thumb', text: 'O(log n), O(n) and O(n log n) (good sorting) scale to billions of items. O(n²) is fine up to tens of thousands. O(2ⁿ) is hopeless past about 40.' },
-    lines: block(10),
+    lines: block(11),
     facts: [
       { label: 'log n at 40', value: '5.3', hint: 'O(log n)' },
       { label: 'n log n at 40', value: '213', hint: 'O(n log n)' },
@@ -734,6 +892,44 @@ export const lesson: Lesson = {
     ) + row(
       codeBox(PY_GROWTH, 'python', 'growth.py'),
       output(OUT_GROWTH, { title: 'Output: n, log n, n log n, n², 2ⁿ', tone: (i) => (i === 3 ? 'null' : '') }),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about discrete maths and graphs',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'In coding rounds, graph questions are mostly 5 and 6 (BFS, DFS, cheapest path) and 10 (Big-O). Be ready to write BFS from memory in about ten lines.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'BFS finds the fewest hops, not the lowest cost. Saying “BFS gives the shortest path” on a weighted graph is a classic wrong answer: step 8 shows 3 hops costing 11 against 4 hops costing 6.' },
+    view: () => row(col(...DM_QA.slice(0, 5)), col(...DM_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (the last part of the code panel); they run on their own.',
+      'Exercise 4 is what tools such as Airflow and PyTorch do for you: put steps in an order where every step runs after the ones it needs. A loop makes that impossible, and the tool says so.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Work it out by hand, drawing the sets or the graph.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Write DFS without recursion, using a list as a stack. Then use it to detect a cycle in the pipeline of exercise 4 yourself, without graphlib.' },
+    lines: block(12),
+    view: () => row(
+      col(...DM_PRACTICE),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 0 ? 'keep' : i === 4 ? 'hot' : i === 7 ? 'drop' : '') })),
     ),
   },
   ],
