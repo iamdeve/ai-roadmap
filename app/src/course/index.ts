@@ -33,6 +33,7 @@ import { lesson as neuralNetworks } from './lessons/neural-networks';
 import { lesson as cnns } from './lessons/cnns';
 import { lesson as rnnsLstms } from './lessons/rnns-lstms';
 import { lesson as transformers } from './lessons/transformers';
+import { lesson as pytorch } from './lessons/pytorch';
 import { roadmap } from './roadmap';
 import type { Lesson, LessonRef, Section } from './types';
 
@@ -40,7 +41,7 @@ export { roadmap };
 export type { Fact, Lesson, LessonRef, Section, Step } from './types';
 
 /** Lessons that have been written. Everything else shows a placeholder. */
-const written: Lesson[] = [linearAlgebra, calculus, probabilityStatistics, optimization, discreteMathematics, python, sql, dataStructuresAlgorithms, objectOrientedProgramming, gitGithub, linuxCommandLine, numpy, pandas, matplotlib, scikitLearn, jupyterNotebook, pythonApis, dataCollection, dataCleaning, dataPreprocessing, etlEltPipelines, dataWarehousing, featureEngineering, supervisedLearning, unsupervisedLearning, reinforcementLearning, regressionClassification, clustering, modelEvaluation, hyperparameterTuning, neuralNetworks, cnns, rnnsLstms, transformers];
+const written: Lesson[] = [linearAlgebra, calculus, probabilityStatistics, optimization, discreteMathematics, python, sql, dataStructuresAlgorithms, objectOrientedProgramming, gitGithub, linuxCommandLine, numpy, pandas, matplotlib, scikitLearn, jupyterNotebook, pythonApis, dataCollection, dataCleaning, dataPreprocessing, etlEltPipelines, dataWarehousing, featureEngineering, supervisedLearning, unsupervisedLearning, reinforcementLearning, regressionClassification, clustering, modelEvaluation, hyperparameterTuning, neuralNetworks, cnns, rnnsLstms, transformers, pytorch];
 const byId = new Map(written.map((l) => [l.id, l]));
 
 export interface Located {
