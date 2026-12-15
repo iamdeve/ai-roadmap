@@ -8,6 +8,9 @@
 // Every output below was printed by Python 3.11 with pandas 2.0.3, NumPy 1.25.2
 // and scikit-learn 1.3.0 (run, not typed). houses.csv is made-up data: 500
 // house sales built by a fixed-seed NumPy script, so every number repeats.
+// Added later for interview readiness: time-series lags and the look-ahead
+// leak (step 7, its own made-up daily sales), 10 interview questions and 5
+// exercises, run with pandas 3.1, NumPy 2.5 and scikit-learn 1.10 on Python 3.13.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
@@ -47,7 +50,7 @@ const ORDERS: [string, number, number][] = [
 ];
 const custTone = (c: string): Tone => (c === 'ana' ? 'a' : c === 'ben' ? 'b' : '');
 
-/** Step 10: MAE change in $ when each feature is dropped (real output). */
+/** Step 11: MAE change in $ when each feature is dropped (real output). */
 const DROP: [string, number][] = [
   ['size_m2', 27725], ['size_x_dist', 8911], ['age', 8850], ['month_cos', 1154], ['renovated', 920],
   ['garden', 460], ['month_sin', 308], ['dist_km', -3], ['m2_per_room', -16], ['n_words', -63],
@@ -102,6 +105,12 @@ per_cust = orders.groupby("customer").agg(
     last_day=("day", "max"))
 per_cust["days_since"] = 31 - per_cust["last_day"]
 
+# 6b. time series: a separate table of 200 daily sales (lags.py)
+s = daily["sales"]
+daily["lag_1"] = s.shift(1)          # yesterday
+daily["lag_7"] = s.shift(7)          # same day last week
+daily["mean_7"] = s.shift(1).rolling(7).mean()
+
 # 7. text: counts and key words
 d = df["desc"]
 df["n_words"] = d.str.split().str.len()
@@ -127,7 +136,123 @@ rf = RandomForestRegressor(random_state=0).fit(df[F], y)
 # 10. what does each feature add? drop it, re-score
 full = mae(F)
 for c in F:
-    print(c, mae([f for f in F if f != c]) - full)`;
+    print(c, mae([f for f in F if f != c]) - full)
+
+# 11. practice: five small exercises
+import numpy as np, pandas as pd
+
+# P1 a ratio feature
+h = pd.DataFrame({"size_m2": [80, 120, 60], "rooms": [2, 4, 3]})
+print("P1", (h["size_m2"] / h["rooms"]).tolist())
+
+# P2 per-customer aggregates
+o = pd.DataFrame({"cust": ["ana", "ben", "ana", "ana", "ben"],
+                  "spend": [20, 50, 30, 10, 70]})
+agg = o.groupby("cust")["spend"].agg(n_orders="size", avg_spend="mean")
+print("P2", agg.to_dict("index"))
+
+# P3 hour of day on a circle
+hours = np.array([23, 0, 12])
+sin, cos = np.sin(2 * np.pi * hours / 24), np.cos(2 * np.pi * hours / 24)
+print("P3", round(np.hypot(sin[0] - sin[1], cos[0] - cos[1]), 2),
+      round(np.hypot(sin[0] - sin[2], cos[0] - cos[2]), 2))
+
+# P4 lag and a past-only rolling mean
+s = pd.Series([10, 12, 11, 15, 14])
+print("P4", s.shift(1).tolist(), s.shift(1).rolling(2).mean().tolist())
+
+# P5 log tames a long tail
+price = pd.Series(np.random.default_rng(0).lognormal(12, 0.8, 1000))
+print("P5", round(price.skew(), 2), round(np.log1p(price).skew(), 2))`;
+
+const PY_LAGS = `import numpy as np, pandas as pd
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error
+
+rng = np.random.default_rng(0)
+days = pd.date_range("2026-01-01", periods=200)
+sales = (np.linspace(100, 160, 200) + 15 * (days.day_of_week >= 5)
+         + rng.normal(0, 8, 200)).round()
+df = pd.DataFrame({"sales": sales}, index=days)
+df["lag_1"] = df["sales"].shift(1)              # yesterday
+df["lag_7"] = df["sales"].shift(7)              # same day last week
+df["mean_7"] = df["sales"].shift(1).rolling(7).mean()   # last 7 days
+df["mean_7_leaky"] = df["sales"].rolling(7).mean()      # includes today!
+df["weekend"] = (df.index.day_of_week >= 5).astype(int)
+df = df.dropna()
+print(df[["sales", "lag_1", "lag_7", "mean_7"]].head(3).round(1))
+
+train, test = df.iloc[:150], df.iloc[150:]      # split by time
+sets = {"weekend only": ["weekend"],
+        "+ lags": ["weekend", "lag_1", "lag_7", "mean_7"],
+        "+ leaky mean": ["weekend", "lag_1", "lag_7", "mean_7_leaky"]}
+for name, cols in sets.items():
+    m = LinearRegression().fit(train[cols], train["sales"])
+    err = mean_absolute_error(test["sales"], m.predict(test[cols]))
+    print(f"{name:13} MAE {err:5.1f}")`;
+const OUT_LAGS = `            sales  lag_1  lag_7  mean_7
+2026-01-08  110.0  112.0  101.0   107.3
+2026-01-09   97.0  110.0   99.0   108.6
+2026-01-10  108.0   97.0  121.0   108.3
+weekend only  MAE  28.1
++ lags        MAE   6.8
++ leaky mean  MAE   5.7`;
+
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const FE_QA = [
+  card('1. What is feature engineering, and why does it matter?', 'Turning raw columns into inputs that make the pattern easy to learn: ratios, dates as numbers, counts per customer. A good feature often helps more than a fancier model, especially for linear models and small data (step 1).'),
+  card('2. Give examples of domain features.', 'Differences and ratios that people in the field use: price per square metre, size per room, age of a house from the sale date and build year, distance to the city centre (step 2, practice 1).'),
+  card('3. How do you encode time of day or month?', 'As sin and cos of the angle on a circle, so 23:00 sits next to 00:00 and December next to January. Plain numbers put them far apart: in practice 3, 23:00 to 00:00 is 0.26 apart and 23:00 to 12:00 is 1.98 (step 3).'),
+  card('4. When do you log-transform a feature?', 'When it has a long right tail, such as prices or incomes: the log makes it roughly symmetric (skew 2.79 to −0.07 in practice 5), so a few huge values do not dominate a linear model. Trees do not need it (step 5).'),
+  card('5. How do you turn many rows per customer into features?', 'groupby(...).agg(...) to one row per customer: counts, sums, means, days since the last event. Compute them only from data before the prediction date (step 6, practice 2).'),
+  card('6. What are lag features, and what is the usual leak?', 'Past values of the series, such as yesterday and last week. The leak is a window that includes the current row: rolling(7) without shift(1) improved MAE from 6.8 to 5.7 by peeking at the answer (step 7, practice 4).'),
+  card('7. What is target encoding, and its risk?', 'Replacing a category with the average target for that category. Computed on the same rows you train on, it leaks the label and overfits rare categories; compute it out-of-fold and smooth it toward the global mean (step 9).'),
+  card('8. How do you choose which features to keep?', 'Rank with correlation, mutual information and model importance, but confirm by dropping a feature and re-scoring with cross-validation. Rankings can disagree, and a feature can look useless alone yet help with others (steps 10 and 11).'),
+  card('9. Does feature engineering matter for deep learning?', 'Less for raw images, audio and text, where networks learn their own features from lots of data. For tabular data it still matters a lot, and gradient-boosted trees with good features often beat neural networks there.'),
+  card('10. How do you keep features the same in training and in production?', 'Compute them with the same code path, such as one pipeline or a feature store, with point-in-time joins for training data. Different code for training and serving causes train/serve skew (steps 7 and 11).'),
+];
+
+const FE_PRACTICE_CARDS = [
+  card('1. Ratio', 'Add size per room for three houses: 80 m² with 2 rooms, 120 with 4, 60 with 3.'),
+  card('2. Aggregates', 'Group five orders by customer and compute the number of orders and the average spend for each.'),
+  card('3. Hours on a circle', 'Encode hours 23, 0 and 12 with sin and cos. How far is 23:00 from midnight, and from noon?'),
+  card('4. Lag and rolling', 'For the series 10, 12, 11, 15, 14 make lag_1 and a 2-day rolling mean of the past only.'),
+  card('5. Log', 'Draw 1,000 prices from a log-normal distribution (seed 0). Compare the skew before and after np.log1p.'),
+  card('6. Say it out loud', 'Explain why a forecasting model with a rolling mean that includes today scored better in testing, and why it will do worse in production.', 'keep'),
+];
+
+const FE_PY_PRACTICE = `import numpy as np, pandas as pd
+
+# P1 a ratio feature
+h = pd.DataFrame({"size_m2": [80, 120, 60], "rooms": [2, 4, 3]})
+print("P1", (h["size_m2"] / h["rooms"]).tolist())
+
+# P2 per-customer aggregates
+o = pd.DataFrame({"cust": ["ana", "ben", "ana", "ana", "ben"],
+                  "spend": [20, 50, 30, 10, 70]})
+agg = o.groupby("cust")["spend"].agg(n_orders="size", avg_spend="mean")
+print("P2", agg.to_dict("index"))
+
+# P3 hour of day on a circle
+hours = np.array([23, 0, 12])
+sin, cos = np.sin(2 * np.pi * hours / 24), np.cos(2 * np.pi * hours / 24)
+print("P3", round(np.hypot(sin[0] - sin[1], cos[0] - cos[1]), 2),
+      round(np.hypot(sin[0] - sin[2], cos[0] - cos[2]), 2))
+
+# P4 lag and a past-only rolling mean
+s = pd.Series([10, 12, 11, 15, 14])
+print("P4", s.shift(1).tolist(), s.shift(1).rolling(2).mean().tolist())
+
+# P5 log tames a long tail
+price = pd.Series(np.random.default_rng(0).lognormal(12, 0.8, 1000))
+print("P5", round(price.skew(), 2), round(np.log1p(price).skew(), 2))`;
+const FE_OUT_PRACTICE = `P1 [40.0, 30.0, 20.0]
+P2 {'ana': {'n_orders': 3, 'avg_spend': 20.0}, 'ben': {'n_orders': 2, 'avg_spend': 60.0}}
+P3 0.26 1.98
+P4 [nan, 10.0, 12.0, 11.0, 15.0] [nan, nan, 11.0, 11.5, 13.0]
+P5 2.79 -0.07`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 // Each snippet ran after the whole code panel (same df, same mae), printed as shown.
@@ -555,6 +680,45 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Lags & time',
+    title: 'Time-series features: lags, rolling means, and the leak to avoid',
+    kind: 'Step',
+    body: [
+      'When rows are days (sales, sign-ups, server load), the best features are usually the <strong>past</strong>: yesterday’s value (<code>shift(1)</code>, a <strong>lag</strong>), the same weekday last week (<code>shift(7)</code>), and the average of the last 7 days (<code>shift(1).rolling(7).mean()</code>).',
+      'The script made 200 days of sales with a rising trend and busier weekends. Trained on the first 150 days and tested on the last 50, a model with only a weekend flag missed by 28.1 a day; adding the lags and the 7-day mean cut that to <strong>6.8</strong>.',
+      'The trap: <code>rolling(7).mean()</code> without the <code>shift(1)</code> includes <em>today</em>, the value you are trying to predict. That model scored better, 5.7, but only because it peeks at the answer: at 9 a.m. tomorrow, today’s full sales are not known yet. Also split time data <strong>by time</strong>, train on the past and test on the future, never with a random shuffle.',
+    ],
+    example: { title: 'Read the output', steps: [
+      'Jan 9: sales 97, lag_1 = 110 (Jan 8), lag_7 = 99 (Jan 2).',
+      'mean_7 for Jan 9 = mean of Jan 2 to Jan 8 = 108.6, all known before Jan 9 starts.',
+      'Weekend only: MAE 28.1. With lags: <strong>6.8</strong>.',
+      'With the leaky mean: 5.7, better on paper, impossible in real use.',
+    ] },
+    note: { title: 'In AI', text: 'Demand forecasting, fraud detection and recommendation all use features like “purchases in the last 30 days”. The rule for every one: compute it only from data that existed at the moment the prediction would have been made.' },
+    plain: [
+      { term: 'lag feature', means: 'The value of a column some steps earlier, made with shift(k).', everyday: 'Guessing today’s weather from yesterday’s.', ai: 'Often the single strongest feature for a forecast.' },
+      { term: 'rolling mean', means: 'The average over a moving window, such as the last 7 days.', everyday: 'Your average spending over the past week, updated every day.', ai: 'Smooths noise so the model sees the recent level.' },
+      { term: 'time-based split', means: 'Training on earlier rows and testing on later rows, in date order.', everyday: 'Studying past exams, then sitting next year’s.', ai: 'The only honest test for anything that predicts the future.' },
+      { term: 'look-ahead leak', means: 'A feature that uses information from after the moment of prediction.', everyday: 'Betting on a race after seeing the photo finish.', ai: 'Gives great test scores and a model that fails in production.' },
+    ],
+    lines: span(code, '# 6b. time series', 'shift(1).rolling(7)'),
+    facts: [
+      { label: 'Days', value: '200', hint: 'train 150 · test 50' },
+      { label: 'Weekend only', value: 'MAE 28.1' },
+      { label: '+ lags', value: 'MAE 6.8', hot: true },
+      { label: '+ leaky mean', value: 'MAE 5.7', hint: 'not real' },
+    ],
+    view: () => row(
+      codeBox(PY_LAGS, 'python', 'lags.py'),
+      col(
+        output(OUT_LAGS, { title: 'Output', tone: (i) => (i === 5 ? 'keep' : i === 6 ? 'drop' : '') }),
+        table({ title: 'which rows each feature may use, for Jan 9', cols: ['feature', 'uses', 'known in time?'], wave: true, rows: [
+          ['lag_1', 'Jan 8', 'yes'], ['lag_7', 'Jan 2', 'yes'], ['mean_7', 'Jan 2 to Jan 8', 'yes'], ['mean_7_leaky', 'Jan 3 to Jan 9', 'no: includes Jan 9'],
+        ], rowTone: (i) => (i === 3 ? 'drop' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'Text',
     title: 'Text features: counts and key words',
     kind: 'Step',
@@ -670,7 +834,7 @@ export const lesson: Lesson = {
     body: [
       'The honest test is the one you care about: does the score get better? Start from all 10 features ($16,994). Then, for each feature, <strong>drop it</strong>, re-run the same 5-fold cross-validation and see how much the miss grows. This is called an <strong>ablation</strong> study.',
       'Age, which looked weak in the rankings, costs <strong>$8,850</strong> when dropped: keep it. <code>dist_km</code> costs nothing (−$3): not because distance is useless, but because <code>size_x_dist</code> already carries it. Two columns with the same information are <strong>redundant</strong>. <code>m2_per_room</code> and <code>n_words</code> make the score better when removed: drop them.',
-      'n_words helped in step 7 only because it was a rough stand-in for the key words; once garden and renovated are in, it adds nothing. So: add features one idea at a time, measure, and re-check the whole set at the end.',
+      'n_words helped in step 8 only because it was a rough stand-in for the key words; once garden and renovated are in, it adds nothing. So: add features one idea at a time, measure, and re-check the whole set at the end.',
     ],
     example: { title: 'Read the table', steps: [
       'Drop size_m2: the miss grows by $27,725 → the most important feature.',
@@ -698,6 +862,47 @@ export const lesson: Lesson = {
       table({ title: 'miss grows by … when dropped', sub: 'sorted', cols: ['feature'], rows: DROP.map(([f]) => [f]),
         rowTone: (i) => (DROP[i][1] > 1000 ? 'keep' : DROP[i][1] <= 0 ? 'drop' : ''),
         check: { head: '$ change', cell: (i) => bar(Math.max(DROP[i][1], 0) / 27725, (DROP[i][1] > 0 ? '+' : '') + DROP[i][1].toLocaleString('en-US'), DROP[i][1] > 1000 ? 'keep' : DROP[i][1] <= 0 ? 'drop' : '') } }),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about feature engineering',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
+      'Expect questions 3 (cyclical time), 6 (lags and leakage) and 7 (target encoding) in ML interviews; take-home tasks are often judged on the features you build more than on the model.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'When you describe a feature, say when its value would be known. “Average spend in the last 30 days, as of the prediction date” is a strong answer; “average spend” alone invites the leakage question.' },
+    view: () => row(col(...FE_QA.slice(0, 5)), col(...FE_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise yourself before you look at the answers. They use small tables and arrays built in the script, with pandas and NumPy; the output under the code is the script’s real output.',
+      'Exercise 4 is the one to get exactly right: shift first, then roll, so every value uses only earlier rows. The NaN at the start is correct, since there is no past yet.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Predict the output before you run your code.',
+      'Write the code without looking at the solution.',
+      'Compare with the P1 to P5 lines.',
+      'Change one number or row and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Take the sales data from step 7, add a 28-day rolling mean and a day-of-week sin and cos, and check with the same time split whether MAE drops below 6.8.' },
+    lines: span(code, '# 11. practice', 'print("P5"'),
+    view: () => row(
+      col(...FE_PRACTICE_CARDS),
+      col(
+        codeBox(FE_PY_PRACTICE, 'python', 'practice.py'),
+        output(FE_OUT_PRACTICE, { title: 'Answers', tone: () => '' }),
+      ),
     ),
   },
   ],
