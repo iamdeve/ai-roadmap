@@ -1,16 +1,22 @@
 // 03 · Matplotlib: figure and axes, plot() a loss curve, labels and legend,
-// train vs validation (overfitting), scatter, bar, histogram, a subplots
-// grid, imshow for a confusion matrix, and savefig.
+// train vs validation (overfitting), log scale and a learning-rate sweep,
+// mean ± std over seeds with a twin axis, scatter, bar, histogram, a subplots
+// grid, imshow for a confusion matrix, and savefig; then ten interview
+// questions and five practice exercises.
 //
 // Every snippet below was run with matplotlib 3.11 (Agg backend), NumPy 1.25
 // and Python 3.11, in order, in one session (so `rng` keeps drawing the same
 // numbers). The outputs are pasted as printed, and every chart image in
 // /lessons/matplotlib/ is the real figure that snippet made, saved as PNG
 // with bbox_inches="tight" (the way Jupyter shows it). Only anatomy.png has
-// extra coloured labels drawn on top for this page.
+// extra coloured labels drawn on top for this page. The log-scale, seeds and
+// practice parts ran later in the same session with matplotlib 3.11.2, NumPy
+// 2.5 and Python 3.13, using their own generators so `rng` draws the same
+// numbers as before; their charts were saved at dpi 140 with the same
+// bbox_inches="tight".
 
 import type { Lesson } from '../types';
-import { callout, code as codeBox, col, output, row } from '../views';
+import { callout, code as codeBox, col, output, row, type Tone } from '../views';
 
 // ---------------------------------------------------------------- snippets + real outputs
 const PY_FIG = `import numpy as np
@@ -70,6 +76,52 @@ ax.legend()`;
 const OUT_VAL = `best epoch: 11
 val loss there: 0.478
 val loss at 20: 1.302`;
+
+const PY_LOG = `rng2 = np.random.default_rng(1)       # its own generator
+lrs = np.logspace(-5, 0, 30)          # 1e-05 ... 1, evenly on a log scale
+x = np.log10(lrs)
+lr_loss = 2.3 - 0.35 * (x + 5) + 3 * np.clip(x + 1.5, 0, None) ** 2
+lr_loss += rng2.normal(0, 0.03, 30)
+print(f"tried {lrs[0]:.0e} to {lrs[-1]:.0e}, {len(lrs)} rates")
+print(f"lowest loss at lr = {lrs[lr_loss.argmin()]:.1e}")
+
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(9, 3.5))
+a1.plot(lrs, lr_loss, marker=".")
+a1.set_xscale("log")
+a1.set_xlabel("learning rate (log scale)")
+a1.set_ylabel("loss after 1 epoch")
+a2.plot(epochs, train)
+a2.set_yscale("log")
+a2.set_xlabel("epoch")
+a2.set_title("training loss, log y")
+print(a1.get_xscale(), a2.get_yscale())`;
+const OUT_LOG = `tried 1e-05 to 1e+00, 30 rates
+lowest loss at lr = 4.2e-02
+log log`;
+
+const PY_SPREAD = `runs = np.array([2.3 * np.exp(-0.25 * epochs) + 0.1
+                 + rng2.normal(0, 0.05, 20) for _ in range(5)])
+mean, std = runs.mean(axis=0), runs.std(axis=0)
+acc = 0.95 - 0.6 * np.exp(-0.3 * epochs)
+print(runs.shape)
+print("final loss:", mean[-1].round(3), "+/-", std[-1].round(3))
+
+fig, ax = plt.subplots(figsize=(6, 3.5))
+ax.plot(epochs, mean, color="tab:blue", label="loss, mean of 5 seeds")
+ax.fill_between(epochs, mean - std, mean + std,
+                color="tab:blue", alpha=0.2, label="+/- 1 std")
+ax.set_xlabel("epoch")
+ax.set_ylabel("loss", color="tab:blue")
+ax2 = ax.twinx()                      # second y axis, same x
+ax2.plot(epochs, acc, color="tab:orange", label="accuracy")
+ax2.set_ylabel("accuracy", color="tab:orange")
+h1, l1 = ax.get_legend_handles_labels()
+h2, l2 = ax2.get_legend_handles_labels()
+ax.legend(h1 + h2, l1 + l2, loc="center right")
+print(len(fig.axes), "axes in one figure")`;
+const OUT_SPREAD = `(5, 20)
+final loss: 0.125 +/- 0.024
+2 axes in one figure`;
 
 const PY_SCATTER = `n = 50
 ham  = rng.normal([40, 1], [15, 0.8], (n, 2))
@@ -189,6 +241,47 @@ loss_hd.png     1200 x 700 px
 loss_tight.png  525 x 333 px
 21 KB svg`;
 
+const PY_PRACTICE = `rng3 = np.random.default_rng(7)
+
+# P1: box plot of two groups, with outliers
+short = rng3.normal(30, 8, 200)
+long_ = np.append(rng3.normal(55, 15, 200), [140, 150])
+fig, ax = plt.subplots()
+bp = ax.boxplot([short, long_], tick_labels=["tweets", "reviews"])
+print("P1", [round(float(m.get_ydata()[0]), 1) for m in bp["medians"]],
+      [len(f.get_ydata()) for f in bp["fliers"]])
+
+# P2: three rows that share one x axis
+fig, axes = plt.subplots(3, 1, sharex=True)
+axes[0].plot([0, 50], [1, 0])
+print("P2", axes.shape, axes[2].get_xlim() == axes[0].get_xlim())
+
+# P3: grouped bars, precision and recall per class
+x = np.arange(3)
+w = 0.35
+fig, ax = plt.subplots()
+b1 = ax.bar(x - w / 2, [0.91, 0.78, 0.85], w, label="precision")
+b2 = ax.bar(x + w / 2, [0.88, 0.70, 0.90], w, label="recall")
+print("P3", [round(float(b.get_x() + b.get_width() / 2), 3) for b in b1 + b2])
+
+# P4: a 4 x 3 inch figure at 300 dpi
+fig, ax = plt.subplots(figsize=(4, 3))
+fig.savefig("p4.png", dpi=300)
+print("P4", plt.imread("p4.png").shape[:2])
+
+# P5: figures stay open until you close them
+plt.close("all")
+for i in range(25):
+    fig, ax = plt.subplots()
+print("P5", len(plt.get_fignums()), end=" ")
+plt.close("all")
+print(len(plt.get_fignums()))`;
+const OUT_PRACTICE = `P1 [29.0, 54.3] [2, 3]
+P2 (3,) True
+P3 [-0.175, 0.825, 1.825, 0.175, 1.175, 2.175]
+P4 (900, 1200)
+P5 25 0`;
+
 // ---------------------------------------------------------------- code panel
 // One program: the snippets above, in the order they ran.
 const parts: [key: string, head: string, src: string][] = [
@@ -196,12 +289,15 @@ const parts: [key: string, head: string, src: string][] = [
   ['line', '# 2. a line: training loss over 20 epochs', PY_LINE],
   ['labels', '# 3. labels, title, ticks, legend, grid', PY_LABELS],
   ['val', '# 4. train vs validation: spot overfitting', PY_VAL],
-  ['scatter', '# 5. scatter: two features, coloured by class', PY_SCATTER],
-  ['bar', '# 6. bar: how many examples per label', PY_BAR],
-  ['hist', '# 7. histogram: how long are the texts?', PY_HIST],
-  ['grid', '# 8. a 2 x 2 grid of plots', PY_GRID],
-  ['cm', '# 9. imshow: a confusion matrix with numbers', PY_CM],
-  ['save', '# 10. save to a file', PY_SAVE],
+  ['log', '# 5. log scale: a learning-rate sweep', PY_LOG],
+  ['spread', '# 6. mean +/- std over seeds, and a second y axis', PY_SPREAD],
+  ['scatter', '# 7. scatter: two features, coloured by class', PY_SCATTER],
+  ['bar', '# 8. bar: how many examples per label', PY_BAR],
+  ['hist', '# 9. histogram: how long are the texts?', PY_HIST],
+  ['grid', '# 10. a 2 x 2 grid of plots', PY_GRID],
+  ['cm', '# 11. imshow: a confusion matrix with numbers', PY_CM],
+  ['save', '# 12. save to a file', PY_SAVE],
+  ['practice', '# 13. practice: solutions', PY_PRACTICE],
 ];
 const code = parts.map(([, h, s]) => `${h}\n${s}`).join('\n\n');
 /** Code-panel lines of one part (its header and its code). */
@@ -220,6 +316,32 @@ const linesOf = (key: string): number[] => {
 const chart = (file: string, alt: string, w: number, caption?: string) => `<figure class="plane" style="margin:0;max-width:100%">
   <img src="/lessons/matplotlib/${file}" alt="${alt}" width="${w}" style="display:block;max-width:100%;height:auto;background:#fff;border:1px solid var(--line-2);border-radius:10px;padding:4px">
   ${caption ? `<p class="cap">${caption}</p>` : ''}</figure>`;
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const MP_QA = [
+  card('1. Figure versus Axes?', 'The Figure is the whole canvas; an Axes is one plot inside it, with its own x and y axes, lines and labels. plt.subplots(2, 2) gives one Figure and a (2, 2) array of Axes (steps 1 and 10).'),
+  card('2. plt.plot versus ax.plot: which style, and why?', 'plt.plot draws on “the current axes” that pyplot keeps track of: quick in a notebook. fig, ax = plt.subplots() then ax.plot is the object-oriented style: you say exactly which plot you mean, so it is the one to use for grids, functions and production code (step 1).'),
+  card('3. How do you spot overfitting on a chart?', 'Plot training and validation loss on one axes. Both fall, then validation turns up while training keeps falling; the turning point is the epoch to keep. Here that was epoch 11, with validation loss 0.478 against 1.302 at epoch 20 (step 4).'),
+  card('4. When do you use a log scale?', 'When values cover several powers of ten, like learning rates from 1e-05 to 1, or when small late changes matter, like a loss going from 0.2 to 0.15. set_xscale("log") or set_yscale("log") (step 5).'),
+  card('5. Which chart for which question?', 'Line: change over time (loss per epoch). Scatter: two numbers per example, and whether classes separate. Bar: counts per category (label balance). Histogram: the shape of one number (text length). Heatmap with imshow: a grid of numbers, like a confusion matrix (steps 2 and 7 to 11).'),
+  card('6. How do you show that a result is not just luck?', 'Run several seeds and plot the mean with a shaded band of ± one standard deviation using fill_between. The final loss here was 0.125 ± 0.024; a rival that beats it by less than the band may be noise (step 6).'),
+  card('7. Bar chart versus histogram?', 'A bar chart counts separate categories, so bars can go in any order with gaps (negative, neutral, positive). A histogram cuts one continuous number into bins of equal width, 4.2 words here, so the bars touch and their order is fixed (steps 8 and 9).'),
+  card('8. How do you read a confusion matrix?', 'Rows are the true class, columns the prediction. The diagonal is correct, and everything off it is a mistake of one particular kind: 7 true “neg” were called “pos”. Accuracy is the diagonal over the total, 0.883 here (step 11).'),
+  card('9. Your script makes thousands of charts and runs out of memory. Why?', 'pyplot keeps every figure open until you close it: 25 figures made in a loop were all still open. Call plt.close(fig) after saving each one, or plt.close("all"); on a server also use the Agg backend, which draws without a window (step 12, practice 5).'),
+  card('10. How do you save a chart for a report or a paper?', 'fig.savefig with a dpi for pixel size (a 4 × 3 inch figure at 300 dpi is 1200 × 900 px), bbox_inches="tight" to trim white space, and .svg or .pdf for a vector file that stays sharp at any size (step 12, practice 4).'),
+];
+
+const MP_PRACTICE_CARDS = [
+  card('1. A box plot', 'Draw a box plot of two groups, tweet lengths and review lengths, where the reviews include two extra-long ones. Read back each group’s median and how many outliers matplotlib drew.'),
+  card('2. Shared x axis', 'Make 3 plots stacked in one column that share their x axis. Plot a line on the top one only, then check that the bottom one has the same x limits.'),
+  card('3. Grouped bars', 'Draw precision and recall side by side for 3 classes, using x − width / 2 and x + width / 2 with width 0.35. Print the centre of every bar.'),
+  card('4. Print size', 'Save a 4 × 3 inch figure at 300 dpi without trimming, read it back with plt.imread and print its height and width in pixels.'),
+  card('5. Open figures', 'Make 25 figures in a loop without closing them and count the open ones with plt.get_fignums(). Then close them all and count again.'),
+  card('6. Say it out loud', 'Explain to a junior developer how a train and validation loss chart tells you when to stop training, and what you would do if the validation curve rose from the very first epoch.', 'keep'),
+];
 
 // ---------------------------------------------------------------- lesson
 export const lesson: Lesson = {
@@ -371,6 +493,74 @@ export const lesson: Lesson = {
         chart('val.png', 'Train loss keeps falling; validation loss falls until epoch 11 then rises to 1.3; a dashed line marks epoch 11', 400),
         output(OUT_VAL, { title: 'Output', tone: (i) => (i === 0 ? 'keep' : i === 2 ? 'drop' : '') }),
         callout('Gap opening after epoch 11 = <strong>overfitting</strong>. Keep epoch 11.', 'drop'),
+      ),
+    ),
+  },
+  {
+    label: 'Log scale',
+    title: 'Log scale: when the numbers span many sizes',
+    kind: 'Step',
+    body: [
+      'Some numbers are only readable on a <strong>log scale</strong>, where every tick is 10 times the one before. Learning rates are the classic case: 0.00001 and 1 are 100,000 times apart, and on a normal axis everything below 0.1 would be squashed against the left edge.',
+      'The left chart is a <strong>learning-rate sweep</strong>: train briefly at 30 rates spread evenly on a log scale with <code>np.logspace(-5, 0, 30)</code> and plot the loss with <code>ax.set_xscale("log")</code>. The loss falls slowly, is lowest at about <strong>4.2e-02</strong>, then shoots up as the steps become too big and training blows up.',
+      'The right chart puts the training loss on a <strong>log y axis</strong> with <code>set_yscale("log")</code>. Late in training the loss changes by tiny amounts that look flat on a normal axis; on a log axis you can still see whether it is improving.',
+    ],
+    example: { title: 'Read the chart', steps: [
+      'Ticks 10⁻⁵, 10⁻⁴, … 10⁰: each step is ×10, and the 30 dots are evenly spaced.',
+      'Lowest loss at lr ≈ <strong>0.042</strong>; at 1.0 the loss is above 7.',
+      'A common rule picks a rate a bit below the lowest point, around 0.01 here, where the loss is still falling steadily.',
+    ] },
+    note: { title: 'In AI', text: 'Learning-rate finders in fastai and PyTorch Lightning draw exactly the left chart. Loss curves of large models are almost always drawn on a log axis, because the interesting changes late in training are small.' },
+    plain: [
+      { term: 'log scale', means: 'An axis where each equal step multiplies the value by the same amount, usually 10.', everyday: 'Earthquake magnitudes: each whole step is 10 times stronger shaking.', ai: 'Learning rates, losses and dataset sizes are drawn on log axes.' },
+      { term: 'np.logspace(a, b, n)', means: 'n numbers from 10ᵃ to 10ᵇ, evenly spaced on a log scale.', everyday: 'Trying 1p, 10p, £1, £10 instead of 1p, 2p, 3p…', ai: 'The usual way to choose learning rates or weight decays to try.' },
+      { term: 'learning-rate sweep', means: 'A short training run at many learning rates to see which ones work.', everyday: 'Testing oven temperatures on a few small cakes before the big one.', ai: 'Picks a starting learning rate in minutes instead of guessing.' },
+    ],
+    lines: linesOf('log'),
+    facts: [
+      { label: 'Rates tried', value: '30', hint: '1e-05 to 1' },
+      { label: 'Lowest loss at', value: '4.2e-02', hot: true },
+      { label: 'Scales', value: 'log, log' },
+    ],
+    view: () => row(
+      codeBox(PY_LOG, 'python', 'lr_sweep.py'),
+      col(
+        chart('log-scale.png', 'Left: loss against learning rate on a log axis, falling to a minimum near 0.04 then rising steeply. Right: training loss on a log y axis', 520),
+        output(OUT_LOG, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Spread & twin axes',
+    title: 'Show the spread, and two measures on one chart',
+    kind: 'Step',
+    body: [
+      'One training run is one roll of the dice: a different seed gives a slightly different curve. Run <strong>5 seeds</strong>, plot their <strong>mean</strong>, and shade <strong>mean ± one standard deviation</strong> with <code>ax.fill_between(x, low, high, alpha=0.2)</code>. A thin band means the result is stable; a wide one means a single run tells you little.',
+      'Loss and accuracy have different units (about 2 down to 0.1, and 0.5 up to 0.95). <code>ax.twinx()</code> makes a <strong>second y axis</strong> on the right that shares the same x axis. Colour each axis label like its line, and join both legends into one, because each axes keeps its own.',
+      '<code>fig.axes</code> now holds 2 axes: the original and its twin.',
+    ],
+    example: { title: 'Read the chart', steps: [
+      '<code>runs.shape</code> is (5, 20): 5 seeds × 20 epochs. <code>runs.mean(axis=0)</code> averages down the seeds.',
+      'Final loss: <strong>0.125 ± 0.024</strong>.',
+      'The orange accuracy curve uses the right-hand axis, from 0.5 to 0.95.',
+    ] },
+    note: { title: 'In AI', text: 'Papers report “mean ± std over 5 seeds” for a reason: a gain smaller than the band may be luck. Experiment trackers like Weights &amp; Biases draw the same shaded band.' },
+    plain: [
+      { term: 'fill_between', means: 'Shades the area between two curves, here mean − std and mean + std.', everyday: 'A weather forecast band: between 12 and 16 degrees.', ai: 'Shows how much results vary across seeds or folds.' },
+      { term: 'standard deviation (std)', means: 'The typical distance of values from their mean.', everyday: 'How much your commute time usually varies from day to day.', ai: 'Small std across seeds means the result is trustworthy.' },
+      { term: 'twinx()', means: 'A second y axis on the right that shares the x axis.', everyday: 'A thermometer marked in °C on one side and °F on the other.', ai: 'Loss and accuracy, or loss and learning rate, on one chart.' },
+    ],
+    lines: linesOf('spread'),
+    facts: [
+      { label: 'runs.shape', value: '(5, 20)' },
+      { label: 'Final loss', value: '0.125 ± 0.024', hot: true },
+      { label: 'Axes', value: '2', hint: 'twinx' },
+    ],
+    view: () => row(
+      codeBox(PY_SPREAD, 'python', 'seeds.py'),
+      col(
+        chart('spread.png', 'Mean loss over 5 seeds with a pale shaded band, falling from 1.9 to 0.13; an orange accuracy curve on a right-hand axis rising from 0.5 to 0.95', 400),
+        output(OUT_SPREAD, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : '') }),
       ),
     ),
   },
@@ -591,6 +781,44 @@ export const lesson: Lesson = {
           chart('save-loss_tight.png', 'loss_tight.png: the whole chart including the epoch label', 202, '<code>loss_tight.png</code>: label kept'),
         ),
       ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about charts',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose chart or output proves it.',
+      'Charts rarely get a whole interview of their own, but questions 2, 3, 5 and 8 come up in almost every data and ML interview, often as “here is a chart, what do you see?”. Practise describing a chart before you judge it: what is on each axis, then the shape, then what it means.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a value from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Check the axes before you read the shape. A y axis that starts at 0.8 instead of 0 makes a small gain look huge, and a log axis makes a steep rise look gentle.' },
+    view: () => row(col(...MP_QA.slice(0, 5)), col(...MP_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise in your own editor before you look at the output. The answers were printed by running the solutions (the last part of the code panel) with matplotlib 3.11 and NumPy 2.5 on Python 3.13. They print numbers read back from the chart objects, so you can check your chart without seeing it.',
+      'Exercise 1 shows how a box plot marks outliers: any point more than 1.5 box-heights beyond the box is drawn as a dot. The reviews show 3: the two extra-long ones plus one unusually short review below the box.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Sketch the chart on paper before you run anything.',
+      'Write the code without looking at the solution.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing, like the dpi or the bar width, and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Rebuild the confusion matrix from step 11 with each row divided by its total, so each cell shows a share of that true class, and colour it from 0 to 1. Which class does the model confuse most?' },
+    lines: linesOf('practice'),
+    view: () => row(
+      col(...MP_PRACTICE_CARDS),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 3 ? 'keep' : i === 4 ? 'hot' : '') })),
     ),
   },
   ],
