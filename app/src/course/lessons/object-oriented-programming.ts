@@ -1,16 +1,18 @@
 // 02 · Object-Oriented Programming: classes and objects, __init__ and self,
 // methods and state, encapsulation, inheritance, overriding and super(),
 // polymorphism and duck typing, abstract base classes, dunder methods,
-// composition, dataclasses.
+// composition, dataclasses, class attributes, @classmethod and @staticmethod,
+// then ten interview questions and five practice exercises.
 //
 // Drawn as flat 2D diagrams: a class as a box of attributes and methods,
 // objects as boxes of values pointing at their class, inheritance as a tree
 // with arrows, trace tables for each call. Every output below was printed by
 // Python 3.11 on this Mac (run, not typed). The snippets run as one file, in
-// order: steps 6–8 reuse the Model class from step 5.
+// order: steps 6–8 reuse the Model class from step 5. The class tools step and
+// the practice ran on Python 3.13.
 
 import type { Lesson } from '../types';
-import { code as codeBox, col, cells, graph, output, row, table } from '../views';
+import { code as codeBox, col, cells, graph, output, row, table, type Tone } from '../views';
 
 // ---------------------------------------------------------------- snippets + real outputs
 const PY_CLASS = `words = ["hi"]           # an object you know
@@ -234,6 +236,101 @@ TrainConfig(model='small', lr=0.01, epochs=3)
 True False
 {'model': 'small', 'lr': 0.01, 'epochs': 3}`;
 
+const PY_TOOLS = `class Model:
+    count = 0                          # class attribute: one, shared
+    def __init__(self, name, lr):
+        self.name, self.lr = name, lr  # instance attributes: one per object
+        Model.count += 1
+
+    @classmethod
+    def from_config(cls, cfg):         # another way to build one
+        return cls(cfg["name"], cfg["lr"])
+
+    @staticmethod
+    def valid_lr(lr):                  # a plain helper kept in the class
+        return 0 < lr < 1
+
+a = Model("small", 0.01)
+b = Model.from_config({"name": "big", "lr": 0.001})
+print(Model.count, a.count, b.name, b.lr)
+print(Model.valid_lr(0.01), Model.valid_lr(5))
+
+class Bad:
+    tags = []                          # one list for every object
+x, y = Bad(), Bad()
+x.tags.append("gpu")
+print(y.tags)`;
+const OUT_TOOLS = `2 2 big 0.001
+True False
+['gpu']`;
+
+// practice solutions (ran with Python 3.13)
+const PY_PRACTICE = `# P1: make + and == work on your own class
+class Vec:
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+    def __add__(self, other):
+        return Vec(self.x + other.x, self.y + other.y)
+    def __eq__(self, other):
+        return (self.x, self.y) == (other.x, other.y)
+    def __repr__(self):
+        return f"Vec({self.x}, {self.y})"
+print("P1", Vec(1, 2) + Vec(3, 4), Vec(1, 2) == Vec(1, 2))
+
+# P2: fix the shared list
+class Good:
+    def __init__(self):
+        self.tags = []                 # a new list for each object
+x, y = Good(), Good()
+x.tags.append("gpu")
+print("P2", x.tags, y.tags)
+
+# P3: an abstract class refuses an unfinished child
+from abc import ABC, abstractmethod
+class Tool(ABC):
+    @abstractmethod
+    def run(self, text): ...
+class Search(Tool):
+    pass                               # forgot run()
+try:
+    Search()
+except TypeError as e:
+    print("P3", e)
+
+# P4: which parent wins? the MRO
+class A:
+    def hi(self): return "A"
+class B(A):
+    def hi(self): return "B"
+class C(A):
+    def hi(self): return "C"
+class D(B, C):
+    pass
+print("P4", D().hi(), [k.__name__ for k in D.__mro__])
+
+# P5: a property that checks the value
+class Optim:
+    def __init__(self, lr):
+        self.lr = lr                   # goes through the setter below
+    @property
+    def lr(self):
+        return self._lr
+    @lr.setter
+    def lr(self, value):
+        if not 0 < value < 1:
+            raise ValueError(f"lr must be between 0 and 1, got {value}")
+        self._lr = value
+o = Optim(0.01)
+try:
+    o.lr = 5
+except ValueError as e:
+    print("P5", o.lr, e)`;
+const OUT_PRACTICE = `P1 Vec(4, 6) True
+P2 ['gpu'] []
+P3 Can't instantiate abstract class Search without an implementation for abstract method 'run'
+P4 B ['D', 'B', 'C', 'A', 'object']
+P5 0.01 lr must be between 0 and 1, got 5`;
+
 // ---------------------------------------------------------------- code panel
 // The whole lesson as one file; each step lights up its own block.
 const parts: [string, string][] = [
@@ -248,6 +345,8 @@ const parts: [string, string][] = [
   ['# dunder methods: hook into len(), [], print()', PY_DUNDER],
   ['# composition: an object built from other objects', PY_COMPOSE],
   ['# dataclass: the boilerplate written for you', PY_DATACLASS],
+  ['# class tools: class attributes, @classmethod, @staticmethod', PY_TOOLS],
+  ['# practice: solutions (each runs on its own)', PY_PRACTICE],
 ];
 const code = parts.map(([h, s]) => `${h}\n${s}`).join('\n\n');
 /** Code-panel lines of part k (its comment line and its snippet). */
@@ -270,6 +369,32 @@ const objBox = (name: string, cls: string, pairs: [string, string][], hot: (i: n
   title: name, sub: `a ${cls} object`, cols: ['attribute', 'value'], rows: pairs,
   cellTone: (i, j) => (j === 1 && hot(i) ? 'hot' : ''),
 });
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const OOP_QA = [
+  card('1. Class versus object? What is self?', 'A class is the blueprint, an object is one thing built from it (step 1). __init__ sets up each new object, and self is that object, so self.name belongs to it alone (step 2).'),
+  card('2. Name the four pillars of OOP.', 'Encapsulation: guard the inside, _name and @property (step 4). Inheritance: a child gets the parent’s code (step 5). Polymorphism: one call, many classes (step 7). Abstraction: show what something does, hide how, as with an abstract base class (step 8).'),
+  card('3. What does super() do?', 'It calls the parent’s version of a method, usually in __init__ or an override, so the child adds to the parent instead of copying it (step 6). With several parents it follows the MRO, not just “the” parent.'),
+  card('4. Composition or inheritance?', 'Inheritance is “is a”: a classifier is a model. Composition is “has a”: a pipeline has steps (step 10). Prefer composition: parts can be swapped and tested alone, and deep inheritance trees get brittle.'),
+  card('5. What is duck typing?', '“If it walks like a duck…”: Python only checks that an object has the method you call, not its class. Any object with __call__ can be a pipeline step (steps 7 and 10). typing.Protocol writes that rule down for type checkers.'),
+  card('6. Why use an abstract base class?', 'It is a contract: children must write the abstract methods. A child that forgot predict() cannot even be created; Python raises TypeError (step 8, and run() in practice 3). It catches mistakes early instead of halfway through a run.'),
+  card('7. What are dunder methods? Give examples.', 'Methods with double underscores that hook into Python’s syntax: __len__ for len(), __getitem__ for [], __repr__ for printing, __add__ for +, __eq__ for == (step 9, practice 1). A PyTorch Dataset is just __len__ and __getitem__.'),
+  card('8. @classmethod versus @staticmethod?', 'A classmethod gets the class (cls) and is used for other constructors like from_config or from_pretrained; a staticmethod gets nothing and is a helper that belongs in the class (step 12). Class attributes are shared by every object; a list there is shared too.'),
+  card('9. What is the MRO?', 'The method resolution order: the list Python searches for a method. For class D(B, C) with both under A it is D, B, C, A, object, so B’s hi() wins (practice 4). Python builds it with C3 linearisation, so each class appears once.'),
+  card('10. What is SOLID?', 'Five design rules: Single responsibility (one reason to change), Open for extension but closed for change, Liskov (a child works wherever the parent does), Interface segregation (small interfaces), Dependency inversion (depend on abstractions). Example: a model client that takes any Tool by its abstract class.'),
+];
+
+const OOP_PRACTICE = [
+  card('1. Your own + and ==', 'Write class Vec(x, y) so that Vec(1, 2) + Vec(3, 4) gives Vec(4, 6) and Vec(1, 2) == Vec(1, 2) is True. Which three dunder methods do you need?'),
+  card('2. Fix the shared list', 'The Bad class from step 12 shares one tags list. Write Good so each object gets its own list, and show x.tags and y.tags after adding "gpu" to x.'),
+  card('3. A contract', 'Write an abstract Tool with an abstract run(text). Make a child Search that forgets run(). What happens when you create Search()?'),
+  card('4. The diamond', 'A has hi(); B and C both inherit A and override hi(); D(B, C) adds nothing. What does D().hi() return, and what is D.__mro__?'),
+  card('5. A checked setting', 'Write Optim with an lr property whose setter refuses values outside 0 to 1. Set lr to 5 and show the error and the value that stays.'),
+  card('6. Say it out loud', 'Explain to a junior developer when you would use inheritance and when composition, with one AI example of each.', 'keep'),
+];
 
 // ---------------------------------------------------------------- lesson
 export const lesson: Lesson = {
@@ -741,6 +866,88 @@ export const lesson: Lesson = {
         codeBox(PY_DATACLASS, 'python', 'config.py'),
         output(OUT_DATACLASS, { title: 'Output', tone: (i) => (i === 2 ? 'hot' : i === 3 ? 'keep' : '') }),
       ),
+    ),
+  },
+  {
+    label: 'Class tools',
+    title: 'Class attributes, @classmethod and @staticmethod',
+    kind: 'Step',
+    body: [
+      'An attribute set on <code>self</code> in <code>__init__</code> belongs to <strong>one object</strong>. An attribute written in the class body, like <code>count = 0</code>, is a <strong>class attribute</strong>: one value, shared by the class and every object. After two models, <code>Model.count</code> and <code>a.count</code> both read 2.',
+      'A normal method gets the object as <code>self</code>. A <code>@classmethod</code> gets the <strong>class</strong> as <code>cls</code>, which makes it the usual way to offer a second constructor: <code>Model.from_config(cfg)</code> builds a model from a dict. A <code>@staticmethod</code> gets neither; it is a plain function kept in the class because it belongs there, like <code>valid_lr</code>.',
+      'The trap: a <strong>mutable</strong> class attribute, like <code>tags = []</code>, is one list for every object. Adding “gpu” to x shows up in y too. Make per-object lists in <code>__init__</code> (practice 2). It is the class version of the default-list bug from the Python lesson.',
+    ],
+    example: { steps: [
+      'Model("small", 0.01) → count 1. Model.from_config({…}) calls cls("big", 0.001) → count 2.',
+      'Model.count and a.count both read the shared value: <strong>2</strong>.',
+      'Model.valid_lr(0.01) → True, valid_lr(5) → False: no object needed.',
+      'x.tags.append("gpu") → y.tags is <strong>[\'gpu\']</strong> too: one shared list.',
+    ] },
+    note: { title: 'In AI', text: 'You call class methods all the time: AutoModel.from_pretrained("…") and pd.DataFrame.from_dict(…) are both @classmethod constructors that build an object from a name or a dict.' },
+    plain: [
+      { term: 'class attribute', means: 'A value stored on the class itself, shared by every object made from it.', everyday: 'The office wall clock: everyone reads the same one.', ai: 'A shared counter or a default setting for every model of a class.' },
+      { term: 'instance attribute', means: 'A value stored on one object, set with self.name in __init__.', everyday: 'Each person’s own wristwatch.', ai: 'Each model’s own name, weights and learning rate.' },
+      { term: '@classmethod', means: 'A method that receives the class (cls), often used as another way to build an object.', everyday: 'Ordering a cake “from the catalogue, number 12” instead of listing every ingredient.', ai: 'AutoModel.from_pretrained("bert-base-uncased") builds a model from a saved name.' },
+      { term: '@staticmethod', means: 'A function inside a class that gets neither self nor cls.', everyday: 'A ruler kept in the toolbox: it belongs there, but it does not need the toolbox to work.', ai: 'Small checks or conversions that belong with a class.' },
+    ],
+    lines: block(11),
+    facts: [
+      { label: 'Model.count', value: '2', hint: 'shared' },
+      { label: 'from_config', value: '@classmethod' },
+      { label: 'valid_lr(5)', value: 'False' },
+      { label: 'y.tags', value: "['gpu']", hint: 'shared list', hot: true },
+    ],
+    view: () => row(
+      col(
+        table({ title: 'which method gets what', cols: ['kind', 'first argument', 'use it for'], wave: true,
+          rows: [['normal method', 'self (the object)', 'work on one object'], ['@classmethod', 'cls (the class)', 'another constructor'], ['@staticmethod', 'nothing', 'a helper that belongs here']],
+          cellTone: (_i, j) => (j === 0 ? 'a' : '') }),
+        table({ title: 'where the value lives', cols: ['attribute', 'lives on', 'shared?'], wave: true,
+          rows: [['count = 0', 'the class', 'yes'], ['self.name', 'each object', 'no'], ['tags = []', 'the class', 'yes: the trap']],
+          rowTone: (i) => (i === 2 ? 'drop' : '') }),
+      ),
+      col(
+        codeBox(PY_TOOLS, 'python', 'tools.py'),
+        output(OUT_TOOLS, { title: 'Output', tone: (i) => (i === 2 ? 'drop' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about object-oriented programming',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise whose output proves it.',
+      'The most asked are 2 (the four pillars), 4 (composition or inheritance) and 7 (dunder methods). For AI roles, link each answer to a library you use: PyTorch’s nn.Module (inheritance), Dataset (dunders), from_pretrained (classmethod).',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example from this lesson’s output.',
+      'Say when you would use it in real code.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Don’t answer “encapsulation means private variables”. Python has no real private; _name is a habit. Say: encapsulation keeps the inside behind a small set of methods, so it can change without breaking callers.' },
+    view: () => row(col(...OOP_QA.slice(0, 5)), col(...OOP_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Write each one before you look at the answer. The answers were printed by running the solutions (the last part of the code panel); each runs on its own.',
+      'Exercise 1 is how PyTorch tensors make + work, exercise 3 is how a framework forces every tool or model to have the same method, and exercise 5 is how libraries check settings the moment you set them.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Write the class without looking at the solution.',
+      'Compare with the output line for that exercise (they start P1 … P5).',
+      'Break it on purpose (remove a method, swap the parents) and predict the error.',
+    ] },
+    note: { title: 'Stretch', text: 'Turn Vec into a @dataclass(frozen=True) and add __mul__ for a number. What do you get for free, and why can a frozen Vec now be a dict key?' },
+    lines: block(12),
+    view: () => row(
+      col(...OOP_PRACTICE),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 2 ? 'drop' : '') })),
     ),
   },
   ],
