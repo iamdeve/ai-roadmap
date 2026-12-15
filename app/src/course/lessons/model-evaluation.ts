@@ -2,13 +2,16 @@
 // hand, precision / recall / F1, the threshold and the cost of each mistake,
 // ROC and AUC, the precision-recall curve, MAE / RMSE / R², cross-validation
 // (k-fold, stratified, time series), learning curves, comparing two models
-// fairly, and evaluating LLM apps.
+// fairly, and evaluating LLM apps. Also: ten interview questions with model
+// answers and five practice exercises with checked answers.
 //
 // Drawn as flat 2D diagrams: the split bar, the 10-patient table, the 2 × 2
 // confusion matrix, the ROC and PR curves (scikit-learn's own points), fold
 // tables. Every output below was printed by Python 3.11 with NumPy 1.25.2 and
 // scikit-learn 1.3.0 (run, not typed). The snippets ran one after another in
-// one Python session, so later ones reuse X_tr, model, s, skf, forest.
+// one Python session, so later ones reuse X_tr, model, s, skf, forest. The
+// practice answers were added later and printed by Python 3.13 with NumPy 2.5.5
+// and scikit-learn 1.10.0; each solution runs on its own.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
@@ -115,7 +118,52 @@ evals = [("Capital of France?", "Paris"),
          ("2 + 2 =", "4")]
 answers = ["Paris", "4."]
 ok = [a == g for a, (q, g) in zip(answers, evals)]
-print(sum(ok) / len(evals))      # 0.5`;
+print(sum(ok) / len(evals))      # 0.5
+
+# 12. practice: solutions (each runs on its own)
+# P1. metrics by hand
+tp, fp, fn, tn = 40, 10, 20, 930
+precision, recall = tp / (tp + fp), tp / (tp + fn)
+f1 = 2 * precision * recall / (precision + recall)
+print("P1 accuracy", (tp + tn) / 1000, "precision", precision,
+      "recall", round(recall, 3), "F1", round(f1, 3))
+
+# P2. the accuracy trap
+from sklearn.metrics import accuracy_score, recall_score
+y_true = [1] * 10 + [0] * 990          # 1% fraud
+y_none = [0] * 1000                    # "never fraud"
+print("P2 accuracy", accuracy_score(y_true, y_none),
+      "recall", recall_score(y_true, y_none))
+
+# P3. macro, weighted and micro F1
+from sklearn.metrics import f1_score
+t = ["cat"] * 8 + ["dog"] * 8 + ["fox"] * 2
+p = ["cat"] * 8 + ["dog"] * 7 + ["cat"] + ["cat", "dog"]
+for avg in ["macro", "weighted", "micro"]:
+    print("P3", avg, round(f1_score(t, p, average=avg), 3))
+
+# P4. choose a threshold for recall >= 0.9
+import numpy as np
+from sklearn.datasets import make_classification
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import precision_recall_curve
+X, y = make_classification(n_samples=2000, n_features=5, n_informative=3,
+    n_redundant=0, n_clusters_per_class=1, weights=[0.9], flip_y=0.01,
+    class_sep=0.8, random_state=0)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25, stratify=y, random_state=0)
+s = LogisticRegression().fit(X_tr, y_tr).predict_proba(X_te)[:, 1]
+prec, rec, thr = precision_recall_curve(y_te, s)
+i = np.where(rec[:-1] >= 0.9)[0][-1]   # highest threshold that keeps recall >= 0.9
+print("P4 threshold", round(float(thr[i]), 3), "recall", round(float(rec[i]), 2),
+      "precision", round(float(prec[i]), 2))
+
+# P5. class_weight="balanced"
+from sklearn.metrics import precision_score
+for cw in [None, "balanced"]:
+    pred = LogisticRegression(class_weight=cw).fit(X_tr, y_tr).predict(X_te)
+    print("P5", cw, "recall", round(recall_score(y_te, pred), 2),
+          "precision", round(precision_score(y_te, pred), 2))`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 const PY_DATA = `from sklearn.datasets import make_classification
@@ -315,6 +363,85 @@ Reference: Jupiter
 Answer:    It is Jupiter.
 Same meaning as the reference?
 Reply PASS or FAIL, then one reason.`;
+
+const PY_PRACTICE = `# P1. metrics by hand
+tp, fp, fn, tn = 40, 10, 20, 930
+precision, recall = tp / (tp + fp), tp / (tp + fn)
+f1 = 2 * precision * recall / (precision + recall)
+print("P1 accuracy", (tp + tn) / 1000, "precision", precision,
+      "recall", round(recall, 3), "F1", round(f1, 3))
+
+# P2. the accuracy trap
+from sklearn.metrics import accuracy_score, recall_score
+y_true = [1] * 10 + [0] * 990          # 1% fraud
+y_none = [0] * 1000                    # "never fraud"
+print("P2 accuracy", accuracy_score(y_true, y_none),
+      "recall", recall_score(y_true, y_none))
+
+# P3. macro, weighted and micro F1
+from sklearn.metrics import f1_score
+t = ["cat"] * 8 + ["dog"] * 8 + ["fox"] * 2
+p = ["cat"] * 8 + ["dog"] * 7 + ["cat"] + ["cat", "dog"]
+for avg in ["macro", "weighted", "micro"]:
+    print("P3", avg, round(f1_score(t, p, average=avg), 3))
+
+# P4. choose a threshold for recall >= 0.9
+import numpy as np
+from sklearn.datasets import make_classification
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import precision_recall_curve
+X, y = make_classification(n_samples=2000, n_features=5, n_informative=3,
+    n_redundant=0, n_clusters_per_class=1, weights=[0.9], flip_y=0.01,
+    class_sep=0.8, random_state=0)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25, stratify=y, random_state=0)
+s = LogisticRegression().fit(X_tr, y_tr).predict_proba(X_te)[:, 1]
+prec, rec, thr = precision_recall_curve(y_te, s)
+i = np.where(rec[:-1] >= 0.9)[0][-1]   # highest threshold that keeps recall >= 0.9
+print("P4 threshold", round(float(thr[i]), 3), "recall", round(float(rec[i]), 2),
+      "precision", round(float(prec[i]), 2))
+
+# P5. class_weight="balanced"
+from sklearn.metrics import precision_score
+for cw in [None, "balanced"]:
+    pred = LogisticRegression(class_weight=cw).fit(X_tr, y_tr).predict(X_te)
+    print("P5", cw, "recall", round(recall_score(y_te, pred), 2),
+          "precision", round(precision_score(y_te, pred), 2))`;
+const OUT_PRACTICE = `P1 accuracy 0.97 precision 0.8 recall 0.667 F1 0.727
+P2 accuracy 0.99 recall 0.0
+P3 macro 0.588
+P3 weighted 0.784
+P3 micro 0.833
+P4 threshold 0.135 recall 0.9 precision 0.45
+P5 None recall 0.42 precision 0.67
+P5 balanced recall 0.88 precision 0.38`;
+
+// ---------------------------------------------------------------- interview and practice cards
+/** A left-aligned card: a question or an exercise, then its answer. */
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const ME_QA = [
+  card('1. Why is accuracy not enough?', 'On imbalanced data a model that always says “healthy” is mostly right. Here the dummy scores 0.896 and the real model only 0.918 (step 1), yet the model finds just 42% of sick patients. Always compare with a baseline and look at precision and recall.'),
+  card('2. Precision vs recall, in plain words?', 'Precision: of the ones I flagged, how many were right (0.667). Recall: of the real positives, how many I found (0.423, step 3). F1 is their harmonic mean (0.518), high only when both are.'),
+  card('3. When do you favour recall, and when precision?', 'Recall when missing a case is costly: disease screening, fraud, safety filters. Precision when a false alarm is costly: spam that hides real mail, sending a customer to collections. Move the threshold to trade one for the other (0.2 lifted recall to 0.788, step 4).'),
+  card('4. What do ROC AUC and average precision measure?', 'Both judge the ranking of scores over all thresholds. AUC 0.932 (step 5) is the chance a random positive outranks a random negative. On rare positives the precision-recall curve is more honest: average precision 0.621 (step 6).'),
+  card('5. MAE, RMSE or R² for regression?', 'MAE is the average miss in the target’s own units (20.0). RMSE squares misses first, so one big error weighs more (44.7). R² is the share of variance explained (0.6, step 7). Use RMSE when big misses hurt most.'),
+  card('6. Why cross-validation, and which kind?', 'One split is one noisy number; k folds give a mean and a spread (F1 0.41 ± 0.06, step 8). Stratified folds keep the class balance; time-series folds always train on the past and test on the future; group folds keep one user’s rows together.'),
+  card('7. What does a learning curve tell you?', 'Train and validation score against the number of rows. A big gap that narrows as rows grow means more data will help (forest validation F1 0.30 → 0.65, step 9). Both low and flat means the model is too simple.'),
+  card('8. How do you compare two models fairly?', 'Same folds, same metric, look at the per-fold difference and its spread (forest beats logistic by 0.24 ± 0.10, step 10). Then score the winner on the test set once. Beware tiny differences inside the noise.'),
+  card('9. What is data leakage? Give examples.', 'Information from outside the training rows reaching the model: scaling or selecting features on all rows before the split, duplicates across train and test, a feature recorded after the outcome, future rows in a time series. Scores look great, production fails.'),
+  card('10. How do you evaluate an LLM app?', 'Build an eval set of real questions with expected answers, score automatically where you can (exact or normalised match, step 11), use rubric grading or an LLM judge for open answers, and track it on every prompt or model change, alongside cost and latency.'),
+];
+
+const ME_PRACTICE = [
+  card('1. Metrics by hand', '1,000 transactions: TP 40, FP 10, FN 20, TN 930. Compute accuracy, precision, recall and F1 on paper.'),
+  card('2. The accuracy trap', '10 frauds in 1,000. A model that never predicts fraud: what are its accuracy and recall?'),
+  card('3. Macro, weighted, micro F1', '18 animals: 8 cats, 8 dogs, 2 foxes. Both foxes and one dog are mislabelled. Why is macro F1 so much lower than micro F1?'),
+  card('4. Pick a threshold for a recall target', 'On the lesson’s data, find the highest threshold that keeps recall at least 0.9. What precision do you pay for it?'),
+  card('5. Class weights', 'Refit logistic regression with class_weight="balanced". How do recall and precision move, and when would you want that?'),
+  card('6. Say it out loud', 'Explain to a product manager, with no maths, why a 99% accurate fraud model can be useless, and which two numbers you would show instead.', 'keep'),
+];
 
 // ---------------------------------------------------------------- data for the drawings (from the runs)
 /** The 10 patients of steps 2–5, sorted by the model's score. */
@@ -882,6 +1009,44 @@ export const lesson: Lesson = {
         ),
       );
     },
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about model evaluation',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'Question 9, data leakage, is the one most often asked as a story: “your model scored 0.98 offline and failed in production; what happened?” Have two concrete leaks ready.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Always name the metric and the data together: “F1 0.63 on the held-out test set, used once”. A number without its data and metric tells the interviewer nothing.' },
+    view: () => row(col(...ME_QA.slice(0, 5)), col(...ME_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise before you look at the output. The answers were printed by running the solutions (part 12 of the code panel); they run on their own.',
+      'Exercise 4 is a real task you will meet at work: the business says “catch at least 90% of sick patients”. On this data that means a threshold of 0.135, and only 45% of the flagged patients are really sick.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Work it out by hand or write the code yourself.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing (the counts, the threshold, the weights) and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Pick the threshold of exercise 4 on a validation split carved out of X_tr instead of on the test set, then report test recall once. How far is it from 0.9? Explain why picking on the test set was cheating.' },
+    lines: span(code, '# 12. practice', 'precision", round(precision_score'),
+    view: () => row(
+      col(...ME_PRACTICE),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 1 ? 'drop' : i === 5 ? 'hot' : i === 7 ? 'keep' : '') })),
+    ),
   },
   ],
 };
