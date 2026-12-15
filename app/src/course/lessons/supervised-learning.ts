@@ -2,12 +2,17 @@
 // (features X, label y), learning as shrinking an error, regression vs
 // classification, nearest neighbour by hand, decision boundaries, a decision
 // tree as rules, generalization, underfitting / overfitting, the model zoo,
-// more data vs a better model, and where it runs in AI products.
+// more data vs a better model, and where it runs in AI products. Also:
+// overfitting up close (memorising random labels, bias and variance, the
+// fixes), ten interview questions with model answers, and five practice
+// exercises with checked answers.
 //
 // Drawn as flat 2D diagrams: the fruit table, the fruit plane with the model's
 // coloured regions, the tree, train vs test score charts. Every output below
 // was printed by Python 3.11 with NumPy 1.25.2 and scikit-learn 1.3.0 (run, not
 // typed); the coloured regions are scikit-learn's own predictions on a 0.1 grid.
+// The step-9 and practice outputs were added later and printed by Python 3.13
+// with NumPy 2.5.5 and scikit-learn 1.10.0; practice solutions run on their own.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
@@ -81,7 +86,15 @@ for d in [1, 2, 4, 8, None]:
     t = DecisionTreeClassifier(max_depth=d, random_state=0)
     t.fit(X_tr, y_tr)                # depth 2: 0.90 / 0.87
 
-# 9. the model zoo: one data set, six models
+# 9. overfitting up close: memorise, fix
+import numpy as np
+y_rand = np.random.default_rng(0).permutation(y_tr)
+DecisionTreeClassifier().fit(X_tr, y_rand)  # 1.0 / 0.57
+DecisionTreeClassifier(max_depth=3)         # gap 0.04
+DecisionTreeClassifier(min_samples_leaf=5)  # gap 0.05
+RandomForestClassifier()                    # test 0.87
+
+# 10. the model zoo: one data set, six models
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.ensemble import GradientBoostingClassifier
@@ -91,14 +104,63 @@ for m in [KNeighborsClassifier(9), LogisticRegression(),
           GradientBoostingClassifier(random_state=0)]:
     m.fit(X_tr, y_tr).score(X_te, y_te)
 
-# 10. more data or a better model?
+# 11. more data or a better model?
 Xb, yb = make_moons(6000, noise=0.35, random_state=1)
 for n in [20, 100, 1000, 5000]:
     LogisticRegression().fit(Xb[:n], yb[:n])
 
-# 11. inside AI products: next word as the label
+# 12. inside AI products: next word as the label
 words = "the cat sat on the mat".split()
-pairs = list(zip(words[:-1], words[1:]))  # 5 (X, y)`;
+pairs = list(zip(words[:-1], words[1:]))  # 5 (X, y)
+
+# 13. practice: solutions (each runs on its own)
+# P1. nearest neighbour by hand
+import math
+X = [[7.0, 7.2], [7.4, 7.0], [7.8, 7.6], [6.8, 6.9], [7.2, 7.8], [8.0, 7.4],
+     [5.8, 7.6], [6.0, 8.2], [5.6, 7.0], [6.4, 8.6], [6.2, 7.4], [6.9, 8.4]]
+y = ["apple"] * 6 + ["lemon"] * 6
+q = [6.5, 7.3]
+d = [round(math.dist(x, q), 2) for x in X]
+i = d.index(min(d))
+print("P1 nearest row", i, "distance", d[i], "->", y[i])
+
+# P2. k in kNN: from overfit to underfit
+from sklearn.datasets import make_moons
+from sklearn.model_selection import train_test_split, cross_val_score
+from sklearn.neighbors import KNeighborsClassifier
+Xm, ym = make_moons(1000, noise=0.35, random_state=0)
+X_tr, X_te, y_tr, y_te = train_test_split(Xm, ym, train_size=100, random_state=0)
+for k in [1, 5, 15, 50]:
+    m = KNeighborsClassifier(n_neighbors=k).fit(X_tr, y_tr)
+    print(f"P2 k={k:<3} train {m.score(X_tr, y_tr):.2f} test {m.score(X_te, y_te):.2f}")
+
+# P3. which models can memorise random labels?
+import numpy as np
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.linear_model import LogisticRegression
+y_rand = np.random.default_rng(0).permutation(y_tr)
+for name, m in [("tree no limit", DecisionTreeClassifier(random_state=0)),
+                ("tree depth 2", DecisionTreeClassifier(max_depth=2, random_state=0)),
+                ("logistic", LogisticRegression())]:
+    print(f"P3 {name:13} train on random labels {m.fit(X_tr, y_rand).score(X_tr, y_rand):.2f}")
+
+# P4. overfitting in regression: polynomial degree
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures
+from sklearn.linear_model import LinearRegression
+rng = np.random.default_rng(1)
+x = np.sort(rng.uniform(0, 1, 12)); t = np.sin(2 * np.pi * x) + rng.normal(0, 0.2, 12)
+xn = np.linspace(0, 1, 200); tn = np.sin(2 * np.pi * xn)
+for deg in [1, 3, 9]:
+    p = make_pipeline(PolynomialFeatures(deg), LinearRegression()).fit(x[:, None], t)
+    rmse_tr = np.sqrt(np.mean((p.predict(x[:, None]) - t) ** 2))
+    rmse_new = np.sqrt(np.mean((p.predict(xn[:, None]) - tn) ** 2))
+    print(f"P4 degree {deg}: train RMSE {rmse_tr:.2f}  new RMSE {rmse_new:.2f}")
+
+# P5. cross-validation instead of one split
+for d in [3, None]:
+    s = cross_val_score(DecisionTreeClassifier(max_depth=d, random_state=0), X_tr, y_tr, cv=5)
+    print("P5 depth", d, "cv mean", round(float(s.mean()), 2), "std", round(float(s.std()), 2))`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 // Each snippet ran after the step-1 fruit X, y, the step-2 sizes / prices and
@@ -215,6 +277,104 @@ const OUT_FIT = `depth train test
 8 0.99 0.82
 None 1.0 0.82`;
 
+const PY_OVER = `import numpy as np
+from sklearn.ensemble import RandomForestClassifier
+rng = np.random.default_rng(0)
+y_rand = rng.permutation(y_tr)    # shuffled: no pattern left
+t = DecisionTreeClassifier(random_state=0).fit(X_tr, y_rand)
+print("random labels: train", t.score(X_tr, y_rand),
+      "test", round(t.score(X_te, y_te), 2))
+
+print("fix                 train  test  gap")
+for name, m in [
+        ("none (no limit)", DecisionTreeClassifier(random_state=0)),
+        ("max_depth=3", DecisionTreeClassifier(max_depth=3, random_state=0)),
+        ("min_samples_leaf=5", DecisionTreeClassifier(min_samples_leaf=5, random_state=0)),
+        ("forest of 100 trees", RandomForestClassifier(random_state=0))]:
+    a = m.fit(X_tr, y_tr).score(X_tr, y_tr)
+    b = m.score(X_te, y_te)
+    print(f"{name:19} {a:.2f}  {b:.2f}  {a - b:.2f}")
+
+# variance: retrain on 5 other 100-row samples
+Xp, yp = make_moons(2000, noise=0.35, random_state=2)
+for d in [1, None]:
+    preds = []
+    for s in range(5):
+        i = np.random.default_rng(s).choice(2000, 100, replace=False)
+        m = DecisionTreeClassifier(max_depth=d, random_state=0)
+        preds.append(m.fit(Xp[i], yp[i]).predict(X_te))
+    flip = (np.array(preds).std(axis=0) > 0).mean()
+    print("depth", d, "answers change on", f"{flip:.0%}", "of test rows")`;
+const OUT_OVER = `random labels: train 1.0 test 0.57
+fix                 train  test  gap
+none (no limit)     1.00  0.82  0.18
+max_depth=3         0.90  0.86  0.04
+min_samples_leaf=5  0.90  0.85  0.05
+forest of 100 trees 1.00  0.87  0.13
+depth 1 answers change on 13% of test rows
+depth None answers change on 35% of test rows`;
+
+const PY_PRACTICE = `# P1. nearest neighbour by hand
+import math
+X = [[7.0, 7.2], [7.4, 7.0], [7.8, 7.6], [6.8, 6.9], [7.2, 7.8], [8.0, 7.4],
+     [5.8, 7.6], [6.0, 8.2], [5.6, 7.0], [6.4, 8.6], [6.2, 7.4], [6.9, 8.4]]
+y = ["apple"] * 6 + ["lemon"] * 6
+q = [6.5, 7.3]
+d = [round(math.dist(x, q), 2) for x in X]
+i = d.index(min(d))
+print("P1 nearest row", i, "distance", d[i], "->", y[i])
+
+# P2. k in kNN: from overfit to underfit
+from sklearn.datasets import make_moons
+from sklearn.model_selection import train_test_split, cross_val_score
+from sklearn.neighbors import KNeighborsClassifier
+Xm, ym = make_moons(1000, noise=0.35, random_state=0)
+X_tr, X_te, y_tr, y_te = train_test_split(Xm, ym, train_size=100, random_state=0)
+for k in [1, 5, 15, 50]:
+    m = KNeighborsClassifier(n_neighbors=k).fit(X_tr, y_tr)
+    print(f"P2 k={k:<3} train {m.score(X_tr, y_tr):.2f} test {m.score(X_te, y_te):.2f}")
+
+# P3. which models can memorise random labels?
+import numpy as np
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.linear_model import LogisticRegression
+y_rand = np.random.default_rng(0).permutation(y_tr)
+for name, m in [("tree no limit", DecisionTreeClassifier(random_state=0)),
+                ("tree depth 2", DecisionTreeClassifier(max_depth=2, random_state=0)),
+                ("logistic", LogisticRegression())]:
+    print(f"P3 {name:13} train on random labels {m.fit(X_tr, y_rand).score(X_tr, y_rand):.2f}")
+
+# P4. overfitting in regression: polynomial degree
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures
+from sklearn.linear_model import LinearRegression
+rng = np.random.default_rng(1)
+x = np.sort(rng.uniform(0, 1, 12)); t = np.sin(2 * np.pi * x) + rng.normal(0, 0.2, 12)
+xn = np.linspace(0, 1, 200); tn = np.sin(2 * np.pi * xn)
+for deg in [1, 3, 9]:
+    p = make_pipeline(PolynomialFeatures(deg), LinearRegression()).fit(x[:, None], t)
+    rmse_tr = np.sqrt(np.mean((p.predict(x[:, None]) - t) ** 2))
+    rmse_new = np.sqrt(np.mean((p.predict(xn[:, None]) - tn) ** 2))
+    print(f"P4 degree {deg}: train RMSE {rmse_tr:.2f}  new RMSE {rmse_new:.2f}")
+
+# P5. cross-validation instead of one split
+for d in [3, None]:
+    s = cross_val_score(DecisionTreeClassifier(max_depth=d, random_state=0), X_tr, y_tr, cv=5)
+    print("P5 depth", d, "cv mean", round(float(s.mean()), 2), "std", round(float(s.std()), 2))`;
+const OUT_PRACTICE = `P1 nearest row 10 distance 0.32 -> lemon
+P2 k=1   train 1.00 test 0.83
+P2 k=5   train 0.90 test 0.89
+P2 k=15  train 0.87 test 0.88
+P2 k=50  train 0.84 test 0.82
+P3 tree no limit train on random labels 1.00
+P3 tree depth 2  train on random labels 0.62
+P3 logistic      train on random labels 0.55
+P4 degree 1: train RMSE 0.47  new RMSE 0.49
+P4 degree 3: train RMSE 0.08  new RMSE 0.12
+P4 degree 9: train RMSE 0.04  new RMSE 0.39
+P5 depth 3 cv mean 0.8 std 0.07
+P5 depth None cv mean 0.76 std 0.06`;
+
 const OUT_ZOO = `kNN       0.88 0.88
 logistic  0.85 0.84
 tree      0.90 0.86
@@ -249,6 +409,33 @@ X = 'sat'  -> y = 'on'
 X = 'on'   -> y = 'the'
 X = 'the'  -> y = 'mat'
 5 labelled examples, no human labels`;
+
+// ---------------------------------------------------------------- interview and practice cards
+/** A left-aligned card: a question or an exercise, then its answer. */
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const SL_QA = [
+  card('1. What is supervised learning?', 'Learning a mapping from inputs X to known answers y, from labelled examples, so it can predict y for new X. Training makes an error small (step 2). Spam filters, price prediction and fraud scores all work this way.'),
+  card('2. Regression or classification?', 'Regression predicts a number (a house price, $252.9k for 90 m², step 3); classification predicts a class (apple or lemon). They use different losses and metrics: MSE or MAE for regression, log loss and accuracy, precision, recall for classification.'),
+  card('3. Why hold out a test set?', 'The goal is to do well on data the model has never seen. 1-nearest-neighbour scores 1.00 on its own training rows and 0.83 on new ones (step 7). Split before any fitting, tune on validation or cross-validation, and use the test set once.'),
+  card('4. Explain bias and variance.', 'Bias: too simple, wrong the same way every time (underfitting). Variance: too flexible, changes with the sample (overfitting). The unlimited tree changed its answer on 35% of test rows across samples, the depth-1 tree on 13% (step 9). Good models balance the two.'),
+  card('5. How do you detect and fix overfitting?', 'Training score far above validation (tree: 1.00 vs 0.82). Fixes: a simpler model or limits (max_depth=3 cut the gap to 0.04), regularisation, averaging (forests), more data, fewer noisy features; check each fix on validation.'),
+  card('6. And underfitting?', 'Both scores low and close (depth 1: 0.81 and 0.80). Use a more flexible model, better or more features, less regularisation, or train longer.'),
+  card('7. How does k-nearest neighbours work?', 'Store the training rows; to predict, find the k closest and vote (or average). k = 1 memorises (train 1.00, test 0.83, practice 2); larger k smooths. It needs scaled features, and prediction gets slow on big data.'),
+  card('8. Decision tree vs random forest?', 'A tree asks yes/no questions chosen to separate the classes; easy to read, but high variance. A forest trains many trees on random parts of the data and features and averages them, which cuts variance (best test score 0.87 in step 9).'),
+  card('9. How do you choose a model for a new problem?', 'Start with a simple baseline (logistic or a small tree), then try gradient boosting or a forest for table data; neural networks for images, sound and text. Keep the complex model only if it beats the baseline on validation (step 10).'),
+  card('10. More data or a better model?', 'Look at the learning curve: if the validation score still climbs with more rows, more data helps; if it is flat, change the model or features. In step 11, the forest went from 0.60 at 20 rows to 0.87 at 1,000, then 0.88 at 5,000.'),
+];
+
+const SL_PRACTICE = [
+  card('1. Nearest neighbour by hand', 'New fruit (6.5, 7.3). Using the 12 fruits of step 1, find the closest one and its label. Which other fruit is a close second?'),
+  card('2. Choose k', 'kNN on the 100 moon rows with k = 1, 5, 15, 50. Print train and test scores. Which k overfits, which underfits, which is best?'),
+  card('3. Who can memorise noise?', 'Fit an unlimited tree, a depth-2 tree and logistic regression on shuffled (random) labels. Which ones reach a high training score, and what does that tell you?'),
+  card('4. Overfitting in regression', '12 noisy points from a sine wave. Fit polynomials of degree 1, 3 and 9. Compare the RMSE on the training points with the RMSE on 200 new points.'),
+  card('5. Cross-validation, not one split', 'Use 5-fold cross_val_score on the 100 training rows for a tree with max_depth 3 and with no limit. Report mean and spread.'),
+  card('6. Say it out loud', 'Explain bias and variance to a friend with the darts picture: where do the darts land for each, and what fixes each one?', 'keep'),
+];
 
 // ---------------------------------------------------------------- predicted regions (real)
 // scikit-learn's predict() on a 0.1 grid, top row first: 0 = apple / class 0, 1 = lemon / class 1.
@@ -656,7 +843,7 @@ export const lesson: Lesson = {
       'Fruit (7.5, 8.5): width ≤ 6.6? No. Height ≤ 8.1? No → <strong>lemon</strong> (a tall one).',
       'Fruit 4 (7.2, 7.8): no, then yes → apple. All 12 training fruits come out right.',
     ] },
-    note: { title: 'In AI', text: 'Single trees are easy to read but shaky. Forests and gradient boosting (step 9) combine hundreds of trees and are the top choice for table data.' },
+    note: { title: 'In AI', text: 'Single trees are easy to read but shaky. Forests and gradient boosting (step 10) combine hundreds of trees and are the top choice for table data.' },
     plain: [
       { term: 'decision tree', means: 'A model made of yes / no questions about features; each answer leads to another question or a final label.', everyday: 'A “which plant is this?” flow chart in a field guide.', ai: 'Loan and fraud rules that must be explained often start as trees.' },
       { term: 'split (cut-off)', means: 'One question such as width ≤ 6.6, chosen in training to separate the classes best.', everyday: '“Shorter than 1.2 m? Then the child ticket.”', ai: 'Each split is a straight cut through the feature space.' },
@@ -771,6 +958,43 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Overfitting up close',
+    title: 'Overfitting up close: memorising, variance, and the fixes',
+    kind: 'Step',
+    body: [
+      'What does overfitting really mean? Shuffle the 100 training labels so that no pattern is left, then grow a tree with no limit. It still scores <strong>1.00</strong> on training: it has <strong>memorised</strong> every row, noise included. On test rows it scores <strong>0.57</strong>, close to a coin flip. A perfect training score proves nothing.',
+      'Two words interviewers use. <strong>Bias</strong>: the model is too simple, so it is wrong in the same way whatever data it sees (underfitting). <strong>Variance</strong>: the model is so flexible that it changes a lot with the training sample (overfitting). Retrain on 5 other samples of 100 rows: the depth-1 tree changes its answer on 13% of test rows, the unlimited tree on <strong>35%</strong>.',
+      'The fixes all cut variance. Limit the model (<code>max_depth=3</code>: gap 0.18 → <strong>0.04</strong>, test 0.86), ask for more rows per leaf (<code>min_samples_leaf=5</code>), average many models (a forest: best test score, <strong>0.87</strong>), or get more data (step 11). Judge every fix by the validation or test score, not by the training score: a forest always scores about 1.00 on its own training rows.',
+    ],
+    example: { title: 'Spot it on a real project', steps: [
+      'Look at the training score and the validation score side by side, never one alone.',
+      'Train high, validation much lower (1.00 vs 0.82) → overfitting, high variance.',
+      'Both low and close (0.81 vs 0.80 at depth 1) → underfitting, high bias.',
+      'Pick the fix that raises the validation score; confirm on the test set once.',
+    ] },
+    note: { title: 'Interview', text: 'Asked “how do you know you are overfitting?”, answer with the gap: training score high, validation score clearly lower, and a learning curve where more data still helps. Then name two fixes and how you would check them.' },
+    plain: [
+      { term: 'memorising', means: 'Storing the training rows’ answers instead of a rule that works on new rows.', everyday: 'Learning the exam answers by heart without understanding.', ai: 'Possible even with random labels: train 1.00, test 0.57.' },
+      { term: 'bias', means: 'Error from a model too simple for the pattern; it misses in the same way every time.', everyday: 'A ruler that always reads 2 cm short.', ai: 'High bias = underfitting: more features or a more flexible model.' },
+      { term: 'variance', means: 'Error from a model that changes a lot with the training sample.', everyday: 'A friend whose restaurant advice depends on yesterday’s meal.', ai: 'High variance = overfitting: limit, regularise, average, or add data.' },
+      { term: 'regularisation', means: 'Any limit or penalty that stops a model from fitting noise.', everyday: 'A word limit that forces a summary to keep only the main points.', ai: 'max_depth, min_samples_leaf, L2 / weight decay, dropout.' },
+    ],
+    lines: span(code, '# 9. overfitting up close', 'RandomForestClassifier()'),
+    facts: [
+      { label: 'Random labels', value: '1.00 / 0.57', hint: 'train / test' },
+      { label: 'Answers change', value: '13% vs 35%', hint: 'depth 1 vs no limit' },
+      { label: 'max_depth=3 gap', value: '0.04', hint: 'from 0.18', hot: true },
+      { label: 'Forest test', value: '0.87' },
+    ],
+    view: () => row(
+      table({ title: 'the fixes, same 100 rows', sub: '900 test rows', cols: ['train', 'test', 'gap'], rows: [
+        ['1.00', '0.82', '0.18'], ['0.90', '0.86', '0.04'], ['0.90', '0.85', '0.05'], ['1.00', '0.87', '0.13'],
+      ], lead: (i) => ['no limit', 'max_depth=3', 'min_samples_leaf=5', 'forest of 100 trees'][i], rowTone: (i) => (i === 0 ? 'drop' : i === 1 ? 'keep' : ''),
+        caption: 'The forest’s gap is still large, yet its test score is the best: judge by the test or validation score.' }),
+      col(codeBox(PY_OVER, 'python', 'overfit.py'), output(OUT_OVER, { title: 'Output', tone: (i) => (i === 0 ? 'drop' : i === 3 ? 'keep' : i === 7 ? 'hot' : '') })),
+    ),
+  },
+  {
     label: 'Model zoo',
     title: 'The model zoo: which model, when',
     kind: 'Concept',
@@ -791,7 +1015,7 @@ export const lesson: Lesson = {
       { term: 'SVM', means: 'Support vector machine: finds the boundary with the widest gap between the classes.', everyday: 'Drawing the road between two villages as wide as it can be.', ai: 'Good on small, clean data sets; was the top text classifier before deep learning.' },
       { term: 'baseline', means: 'A simple first model whose score every fancier model must beat.', everyday: 'Your time with your old shoes, before testing new ones.', ai: 'Without one you cannot tell if a big model helps at all.' },
     ],
-    lines: span(code, '# 9. the model zoo', 'm.fit(X_tr, y_tr).score'),
+    lines: span(code, '# 10. the model zoo', 'm.fit(X_tr, y_tr).score'),
     facts: [
       { label: 'Best test', value: 'SVM · boosting · kNN', hint: '0.87–0.88' },
       { label: 'Lowest', value: 'logistic 0.84', hint: 'straight line' },
@@ -835,7 +1059,7 @@ export const lesson: Lesson = {
       { term: 'learning curve', means: 'A chart of the test score as the number of training rows grows.', everyday: 'Your typing speed after 1, 10 and 100 hours of practice.', ai: 'Tells you whether to spend money on labelling or on modelling.' },
       { term: 'ceiling (noise limit)', means: 'The best score any model can reach, because some rows are truly ambiguous.', everyday: 'No weather forecast is 100% right a week ahead.', ai: 'Chasing past it only leads to overfitting.' },
     ],
-    lines: span(code, '# 10. more data', 'LogisticRegression().fit(Xb'),
+    lines: span(code, '# 11. more data', 'LogisticRegression().fit(Xb'),
     facts: [
       { label: 'Forest', value: '0.60 → 0.88', hint: '20 → 5000 rows', hot: true },
       { label: 'Tree', value: '0.53 → 0.84' },
@@ -875,7 +1099,7 @@ export const lesson: Lesson = {
       { term: 'fine-tuning', means: 'Training an already-trained model a little more on your own labelled examples.', everyday: 'A trained cook learning one restaurant’s menu.', ai: 'Teaches an LLM a tone, a format, or a company’s support answers.' },
       { term: 'label source', means: 'Where the right answers in a data set come from.', everyday: 'Exam answers from the teacher’s key, not from the pupils.', ai: 'User clicks, later outcomes, paid labellers, or the text itself.' },
     ],
-    lines: span(code, '# 11. inside AI', 'pairs = list'),
+    lines: span(code, '# 12. inside AI', 'pairs = list'),
     facts: [
       { label: 'Words', value: '6' },
       { label: 'Examples', value: '5', hint: 'no human labels', hot: true },
@@ -895,6 +1119,44 @@ export const lesson: Lesson = {
         codeBox(PY_NEXT, 'python', 'next_word.py'),
         output(OUT_NEXT, { title: 'Output', tone: (i) => (i === 5 ? 'keep' : '') }),
       ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about supervised learning',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'Questions 4 and 5 (bias, variance, overfitting) come up in almost every machine learning interview. Practise them until you can draw the train vs test chart of step 8 from memory.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Never quote a training score as the result. Say which data you scored on, and if it is a test set, that you looked at it only once.' },
+    view: () => row(col(...SL_QA.slice(0, 5)), col(...SL_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise before you look at the output. The answers were printed by running the solutions (part 13 of the code panel); they run on their own.',
+      'Exercise 4 shows overfitting without any trees: the degree-9 curve fits the 12 training points best (RMSE 0.04) and new points much worse (0.39) than degree 3 (0.12).',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Work it out by hand or write the code yourself.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing (k, the degree, the depth) and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Draw a learning curve for the unlimited tree with sklearn’s learning_curve: train and validation score against 20 to 800 rows. Then do the same for logistic regression and explain the difference in one sentence each.' },
+    lines: span(code, '# 13. practice', 'print("P5 depth"'),
+    view: () => row(
+      col(...SL_PRACTICE),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 1 || i === 4 || i === 10 ? 'drop' : i === 2 || i === 9 ? 'keep' : '') })),
     ),
   },
   ],
