@@ -7,7 +7,8 @@
 // ran on 127.0.0.1:8770 with a paginated review API (3 calls per second),
 // a forum page and robots.txt. Python 3.11 with requests 2.31, BeautifulSoup
 // 4.12, pandas 2.0, NumPy 1.25 and scikit-learn 1.3 collected from it.
-// No internet was used.
+// No internet was used. The Interview and Practice steps were added later; their
+// exercises ran offline on Python 3.13 with pandas 3.1 and scikit-learn 1.10.
 
 import { esc } from '../../engine/measure';
 import { span } from '../lines';
@@ -113,7 +114,41 @@ print("rows:", len(df), by_source)
 for name, h in files.items():
     print(h, name)
 print(df["label"].value_counts().to_dict())
-print("feedback labels:", len(feedback))`;
+print("feedback labels:", len(feedback))
+
+# 12 practice: five small offline exercises
+import csv, hashlib, io, re
+import pandas as pd
+from sklearn.metrics import cohen_kappa_score
+
+# P1 a comma inside quotes
+line = '7,Laptop,"light, quiet, fast",5'
+print("P1", len(line.split(",")), len(next(csv.reader(io.StringIO(line)))))
+
+# P2 flatten nested JSON
+reviews = [{"id": 1, "user": {"name": "Ana", "country": "PK"}, "stars": 5},
+           {"id": 2, "user": {"name": "Bo", "country": "DE"}, "stars": 2}]
+flat = pd.json_normalize(reviews)
+print("P2", list(flat.columns))
+
+# P3 parse log lines into rows
+log = """10:02 INFO user=17 event=rated stars=4
+10:03 DEBUG cache hit
+10:05 INFO user=9 event=rated stars=1"""
+pat = re.compile(r"user=(\d+) event=rated stars=(\d)")
+rows = [dict(user=int(u), stars=int(s)) for u, s in pat.findall(log)]
+print("P3", rows)
+
+# P4 how much do two labellers agree?
+a = ["pos", "neg", "pos", "pos", "neg", "neu", "pos", "neg"]
+b = ["pos", "neg", "neg", "pos", "neg", "pos", "pos", "neg"]
+agree = sum(x == y for x, y in zip(a, b)) / len(a)
+print("P4", agree, round(cohen_kappa_score(a, b), 2))
+
+# P5 a fingerprint changes with one character
+h1 = hashlib.sha256(b"id,text\n1,love it\n").hexdigest()[:12]
+h2 = hashlib.sha256(b"id,text\n1,love it!\n").hexdigest()[:12]
+print("P5", h1, h2, h1 == h2)`;
 
 const FILE_CSV = String.raw`id,product,text,stars,date
 1,Phone,"love it, fast",5,2026-11-02
@@ -406,6 +441,69 @@ const sourcesGraph = () => graph({
     { from: 'web', to: 'raw', dir: true }, { from: 'log', to: 'raw', dir: true }, { from: 'ppl', to: 'raw', dir: true, dash: true, tone: 'a' },
   ],
 });
+
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const DC_QA = [
+  card('1. Where does training data come from?', 'Your own databases and exports, partner or public APIs, scraped pages, app logs (what users did), and people labelling examples. Each example should keep its source and id, so you can trace and fix it later (step 1).'),
+  card('2. CSV, JSON, JSONL or Parquet?', 'CSV for flat tables people open in a spreadsheet; JSON for nested records; JSONL (one JSON object per line) for large text datasets you stream; Parquet, a compressed column format, for big tables you filter and aggregate (steps 2, 3 and 11).'),
+  card('3. How do you collect from a paginated API?', 'Follow the page number or cursor until there is none, stay under the rate limit with a pause, retry 429 and 5xx with backoff, and cache each page on disk so a rerun does not fetch it again (steps 4 and 5).'),
+  card('4. Is it fine to scrape a site?', 'Check robots.txt, the terms of use and the content licence first, go slowly, and collect no personal data you do not need. Prefer an official API or dataset when one exists. Legal rules differ by country, so ask when unsure (steps 6 and 10).'),
+  card('5. Explicit vs implicit labels?', 'Explicit labels come from people judging examples (stars, a tag); implicit labels come from behaviour in logs (clicked, returned, skipped). Implicit labels are cheap and plentiful but noisy and biased by what the app showed (steps 7 and 8).'),
+  card('6. How do you know your labels are good?', 'Have two people label the same sample and measure agreement. Cohen’s kappa corrects for agreement by chance: 0.75 raw agreement gave kappa 0.56 in practice 4. Low agreement means the guidelines are unclear, not that people are careless (step 8).'),
+  card('7. What is sampling bias? Give an example.', 'The data you collected differs from the data the model will see: only reviews from one app version, only users who chose to answer, only daytime traffic. Compare the class and feature mix of your sample with the real population (step 9).'),
+  card('8. How do you handle personal data?', 'Collect only what the task needs, mask or remove emails, phones and names, replace ids with a salted hash, store it securely, and follow the privacy law that applies, such as GDPR. Never put raw personal data into a prompt or a public dataset (step 10).'),
+  card('9. Why keep raw data untouched?', 'So any cleaning bug can be fixed by rerunning from raw, and so you can say exactly which data trained a model. A manifest with row counts and a SHA-256 per file shows if anything changed (step 11, practice 5).'),
+  card('10. You have very few labels. What can you do?', 'Start with a small, carefully labelled set and a simple baseline; label the examples the model is least sure about first (active learning); use weak labels from rules or logs; or use a pretrained model and fine-tune on few examples (steps 7 and 8).'),
+];
+
+const DC_PRACTICE_CARDS = [
+  card('1. A comma inside quotes', 'Split the line 7,Laptop,"light, quiet, fast",5 with str.split(",") and with the csv module. How many fields does each give?'),
+  card('2. Nested JSON', 'Flatten two reviews that each hold a nested user object into one table with pd.json_normalize. What are the column names?'),
+  card('3. Logs to rows', 'Use one regular expression to turn the INFO rated lines of a short log into dicts of user and stars, skipping the DEBUG line.'),
+  card('4. Agreement', 'Two people labelled the same 8 reviews. Compute raw agreement and Cohen’s kappa.'),
+  card('5. Fingerprint', 'Hash two small CSV texts that differ by one “!” with SHA-256 and compare the first 12 hex characters.'),
+  card('6. Say it out loud', 'Explain to a product manager why “we have a million log events” does not mean “we have a million good labels”.', 'keep'),
+];
+
+const DC_PY_PRACTICE = String.raw`import csv, hashlib, io, re
+import pandas as pd
+from sklearn.metrics import cohen_kappa_score
+
+# P1 a comma inside quotes
+line = '7,Laptop,"light, quiet, fast",5'
+print("P1", len(line.split(",")), len(next(csv.reader(io.StringIO(line)))))
+
+# P2 flatten nested JSON
+reviews = [{"id": 1, "user": {"name": "Ana", "country": "PK"}, "stars": 5},
+           {"id": 2, "user": {"name": "Bo", "country": "DE"}, "stars": 2}]
+flat = pd.json_normalize(reviews)
+print("P2", list(flat.columns))
+
+# P3 parse log lines into rows
+log = """10:02 INFO user=17 event=rated stars=4
+10:03 DEBUG cache hit
+10:05 INFO user=9 event=rated stars=1"""
+pat = re.compile(r"user=(\d+) event=rated stars=(\d)")
+rows = [dict(user=int(u), stars=int(s)) for u, s in pat.findall(log)]
+print("P3", rows)
+
+# P4 how much do two labellers agree?
+a = ["pos", "neg", "pos", "pos", "neg", "neu", "pos", "neg"]
+b = ["pos", "neg", "neg", "pos", "neg", "pos", "pos", "neg"]
+agree = sum(x == y for x, y in zip(a, b)) / len(a)
+print("P4", agree, round(cohen_kappa_score(a, b), 2))
+
+# P5 a fingerprint changes with one character
+h1 = hashlib.sha256(b"id,text\n1,love it\n").hexdigest()[:12]
+h2 = hashlib.sha256(b"id,text\n1,love it!\n").hexdigest()[:12]
+print("P5", h1, h2, h1 == h2)`;
+const DC_OUT_PRACTICE = String.raw`P1 6 4
+P2 ['id', 'stars', 'user.name', 'user.country']
+P3 [{'user': 17, 'stars': 4}, {'user': 9, 'stars': 1}]
+P4 0.75 0.56
+P5 206cb1da268a 8e1bc7cedf8b False`;
 
 // ---------------------------------------------------------------- lesson
 export const lesson: Lesson = {
@@ -830,6 +928,47 @@ export const lesson: Lesson = {
       col(
         output(OUT_COLLECT, { title: 'python3 collect.py', tone: (i) => (i === 0 ? 'hot' : i === 8 ? 'keep' : '') }),
         output(OUT_JSONL, { title: 'head -2 data/reviews.jsonl' }),
+      ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about collecting data',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
+      'Interviewers use these to see whether you think about where data comes from before you train: 4 (scraping rules), 6 (label quality), 7 (sampling bias) and 8 (personal data) come up most.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Never say you would scrape a site or use user data “because it is public”. Say you would check the terms, the licence and the privacy rules first.' },
+    view: () => row(col(...DC_QA.slice(0, 5)), col(...DC_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise yourself before you look at the answers. All five run offline with the csv, re and hashlib modules, pandas and scikit-learn; the output under the code is the script’s real output.',
+      'Exercise 1 is the classic CSV bug: a naive split counts 6 fields where there are 4. Exercise 4 shows why kappa is lower than raw agreement: some of that agreement would happen by chance.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Predict the output before you run your code.',
+      'Write the code without looking at the solution.',
+      'Compare with the P1 to P5 lines.',
+      'Change one number or row and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Add a sixth step to collect.py that writes these practice results into data/raw with the others, then rerun it and check that only the new file’s fingerprint is added to the manifest.' },
+    lines: span(CODE, '# 12 practice', 'print("P5"'),
+    view: () => row(
+      col(...DC_PRACTICE_CARDS),
+      col(
+        codeBox(DC_PY_PRACTICE, 'python', 'practice.py'),
+        output(DC_OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 3 ? 'keep' : '') }),
       ),
     ),
   },
