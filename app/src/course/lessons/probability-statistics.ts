@@ -1,16 +1,58 @@
 // 01 · Probability & Statistics: chance, combining dice, mean and spread,
 // the bell curve, the law of large numbers, correlation, Bayes' rule, a
-// model's next-word distribution, and cross-entropy.
+// confidence intervals, p-values and A/B tests, a model's next-word
+// distribution, cross-entropy, then ten interview questions and five practice
+// exercises.
 //
 // Drawn as flat 2D diagrams: distributions are real bar charts on a
 // coordinate plane, every number is shown in a table, and each step has code
 // with its output. Every output below was printed by Python 3.11 with
-// NumPy 1.25 (run, not typed).
+// NumPy 1.25 (run, not typed); the A/B test step and the practice ran with
+// NumPy 2.5.5 and SciPy 1.18.1 on Python 3.13.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
 import { bar, callout, code as codeBox, col, dots, fn, output, plane, row, table } from '../views';
 import type { Tone } from '../views';
+
+// ---------------------------------------------------------------- practice solutions (ran with Python 3.13, NumPy 2.5.5)
+const PY_PRACTICE = `import numpy as np
+
+# P1. expected value: pay 4 to roll a die, win the number rolled
+roll = np.arange(1, 7)
+print("P1 expected win", roll.mean(), "expected profit", roll.mean() - 4)
+
+# P2. Bayes: 1% are sick, the test finds 99% of them, but flags 5% of healthy people
+sick, sens, false_pos = 0.01, 0.99, 0.05
+p_pos = sick * sens + (1 - sick) * false_pos
+print("P2 P(sick | positive)", round(sick * sens / p_pos, 3))
+
+# P3. an LLM solves a task 60% of the time: chance of at least one success in k tries (pass@k)
+for k in [1, 3, 5]:
+    print("P3 pass@" + str(k), round(1 - 0.4**k, 3))
+
+# P4. central limit theorem: averages of a skewed distribution
+rng = np.random.default_rng(0)
+waits = rng.exponential(scale=2.0, size=(100_000, 100))   # skewed, std 2
+for n in [1, 25, 100]:
+    means = waits[:, :n].mean(axis=1)
+    print("P4 n", n, "std of the mean", round(means.std(), 3), "rule 2/sqrt(n)", round(2 / np.sqrt(n), 3))
+
+# P5. how sure is an eval score? 95% interval for accuracy
+for right, n in [(85, 100), (850, 1000)]:
+    acc = right / n
+    half = 1.96 * np.sqrt(acc * (1 - acc) / n)
+    print("P5", right, "of", n, "->", acc, "+/-", round(half, 3))`;
+const OUT_PRACTICE = `P1 expected win 3.5 expected profit -0.5
+P2 P(sick | positive) 0.167
+P3 pass@1 0.6
+P3 pass@3 0.936
+P3 pass@5 0.99
+P4 n 1 std of the mean 1.999 rule 2/sqrt(n) 2.0
+P4 n 25 std of the mean 0.4 rule 2/sqrt(n) 0.4
+P4 n 100 std of the mean 0.201 rule 2/sqrt(n) 0.2
+P5 85 of 100 -> 0.85 +/- 0.07
+P5 850 of 1000 -> 0.85 +/- 0.022`;
 
 // ---------------------------------------------------------------- code panel
 const code = `import numpy as np
@@ -46,12 +88,19 @@ spam * 0.75, normal * 0.10         # 15 and 8 say "free"
 p_free = 0.20 * 0.75 + 0.80 * 0.10
 0.20 * 0.75 / p_free               # 0.652
 
+# A/B test: is the gap bigger than luck?
+gap = 145 / 1000 - 120 / 1000      # 0.025, interval -0.005 ... 0.055
+p_value = 0.11                     # shuffle test: not significant
+
 # a model's next word is a distribution
 logits = np.array([3.1, 1.9, 1.4, 0.8, 0.0])
 probs = np.exp(logits) / np.exp(logits).sum()
 
 # cross-entropy: the loss is -log P(right answer)
--np.log(probs[0])                  # 0.488`;
+-np.log(probs[0])                  # 0.488
+
+# practice: solutions (each runs on its own)
+${PY_PRACTICE}`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 const PY_DIE = `die = np.arange(1, 7)
@@ -138,6 +187,35 @@ const OUT_BAYES = `0.23
 0.652
 0.6521739130434783`;
 
+const PY_AB = `from scipy import stats
+# prompt A: 120 good answers of 1,000; prompt B: 145 of 1,000
+a, b, n = 120, 145, 1000
+pa, pb = a / n, b / n
+diff = pb - pa
+se = np.sqrt(pa * (1 - pa) / n + pb * (1 - pb) / n)
+print(pa, pb, round(diff, 3), round(se, 4))
+print("95% interval", round(diff - 1.96 * se, 3), round(diff + 1.96 * se, 3))
+
+# p-value: if A and B were really the same, how often would a gap this big appear?
+rng = np.random.default_rng(0)
+pool = np.r_[np.ones(a + b), np.zeros(2 * n - a - b)]
+gaps = []
+for _ in range(10_000):
+    rng.shuffle(pool)
+    gaps.append(pool[n:].mean() - pool[:n].mean())
+print("p-value (shuffle test)", np.mean(np.abs(gaps) >= diff))
+table = [[a, n - a], [b, n - b]]
+print("p-value (chi-square)", round(stats.chi2_contingency(table, correction=False)[1], 3))
+
+# same rates, 10x the users
+a2, b2, n2 = 1200, 1450, 10_000
+print("p-value with 10,000 each", stats.chi2_contingency([[a2, n2 - a2], [b2, n2 - b2]], correction=False)[1].round(8))`;
+const OUT_AB = `0.12 0.145 0.025 0.0152
+95% interval -0.005 0.055
+p-value (shuffle test) 0.1117
+p-value (chi-square) 0.099
+p-value with 10,000 each 1.8e-07`;
+
 const PY_SOFT = `words = ['mat', 'floor', 'sofa', 'roof', 'moon']
 logits = np.array([3.1, 1.9, 1.4, 0.8, 0.0])
 e = np.exp(logits)
@@ -213,6 +291,32 @@ const PROBS = [0.614, 0.185, 0.112, 0.062, 0.028];
 const CE: { p: number; loss: number; tone: Tone }[] = [
   { p: 0.9, loss: 0.11, tone: 'keep' }, { p: 0.6, loss: 0.51, tone: 'keep' }, { p: 0.3, loss: 1.2, tone: 'a' },
   { p: 0.1, loss: 2.3, tone: 'a' }, { p: 0.01, loss: 4.61, tone: 'null' },
+];
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const PS_QA = [
+  card('1. What is a probability distribution?', 'Every possible outcome with its chance, adding up to 1. One die: six outcomes at 1/6 each (step 1). Two dice: sums 2 to 12, with 7 the most likely at 6/36 (step 2). An LLM’s next word is a distribution too (step 10).'),
+  card('2. Mean, variance, standard deviation?', 'Mean: the centre, 7 for two dice. Variance: the average squared distance from the mean, 5.833. Standard deviation: its square root, 2.42, in the same units as the data (step 3). Outliers pull the mean and the variance hard; the median resists them.'),
+  card('3. What is the normal distribution, and the central limit theorem?', 'The bell curve: about 68% within 1 std of the mean, 95% within 2. The central limit theorem: averages and sums of many independent values look normal even when the values do not, like 4 dice (step 4) or skewed waiting times (practice 4). The spread of an average shrinks like 1 / √n.'),
+  card('4. What is the law of large numbers?', 'The share of an outcome settles on its true chance as trials grow: heads went from a swing of 0.40 after 47 flips to 0.491 after 1,000 (step 5). Small samples swing; never trust a score from a handful of examples.'),
+  card('5. Correlation vs causation?', 'Correlation r, from −1 to 1, measures how two things rise together: hours vs score 0.99 (step 6). It does not show that one causes the other: ice cream and drownings both rise in summer. Only an experiment, such as an A/B test, shows cause.'),
+  card('6. Explain Bayes’ rule with an example.', 'P(A | B) = P(B | A) · P(A) / P(B): update a prior belief with evidence. 20% of mail is spam; “free” appears in 75% of spam and 10% of normal mail, so P(spam | “free”) = 0.15 / 0.23 = 0.65 (steps 7–8). With a rare disease, even a good test gives mostly false alarms (practice 2).'),
+  card('7. What do a p-value and a confidence interval tell you?', 'The p-value: if there were no real difference, how often you would see a gap this big; 0.11 for the two prompts, so not significant (step 9). The 95% interval gives a range for the true gap, −0.5 to 5.5 points; including 0 means “maybe no difference”.'),
+  card('8. How would you run an A/B test for a new model or prompt?', 'Pick one main metric and the sample size first, split users or questions at random, run both at the same time, then test the gap and report its interval. Do not stop early when it looks good, and do not test 20 metrics and report the one that passed.'),
+  card('9. What are cross-entropy and log loss?', 'The loss −log P(right answer): 0.11 when the model gives the right answer 0.9, 4.61 when it gives only 0.01 (step 11). It punishes confident mistakes hard. LLMs are trained to minimise the average cross-entropy of the next token.'),
+  card('10. What is expected value, and where does it show up in AI?', 'The average outcome weighted by its chance: a die averages 3.5, so paying 4 to play loses 0.5 per game (practice 1). It shows up as pass@k, the chance of at least one right answer in k tries (0.6 per try → 0.936 in 3), and as the expected return in RL.'),
+];
+
+const PS_PRACTICE = [
+  card('1. Expected value', 'You pay 4 to roll a die and win the number you roll. What do you win on average, and what is your profit per game?'),
+  card('2. Bayes with a rare disease', '1% of people are sick. The test catches 99% of them, but also flags 5% of healthy people. You test positive: how likely are you to be sick?'),
+  card('3. pass@k', 'An LLM solves a coding task 60% of the time, independently each try. What is the chance of at least one success in 1, 3 and 5 tries?'),
+  card('4. The central limit theorem', 'Waiting times are skewed (exponential, std 2). Average 1, 25 and 100 of them many times: how does the spread of the average compare with 2 / √n?'),
+  card('5. How sure is an eval score?', 'Your model gets 85 of 100 eval questions right. Give a 95% interval. How narrow does it get with 850 of 1,000?'),
+  card('6. Say it out loud', 'A manager says: “the new prompt scored 14.5% against 12%, ship it.” Explain, with no formulas, what you would check first and why.', 'keep'),
 ];
 
 // ---------------------------------------------------------------- lesson
@@ -551,6 +655,50 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'A/B test',
+    title: 'Is the difference real? Intervals, p-values and A/B tests',
+    kind: 'Concept',
+    body: [
+      'You test two prompts on 1,000 questions each. Prompt A gives a good answer <strong>120</strong> times (12%), prompt B <strong>145</strong> times (14.5%). B looks better by 2.5 points, but a fair coin also gives 47 heads one day and 53 the next (Many trials). Is the gap real, or luck?',
+      'A <strong>95% confidence interval</strong> gives a range for the true gap: estimate ± 1.96 × its standard error. Here 0.025 ± 1.96 × 0.0152 = <strong>−0.005 … 0.055</strong>. The range includes 0, so “no real difference” is still possible.',
+      'A <strong>p-value</strong> answers: <em>if</em> A and B were really the same, how often would a gap at least this big appear by luck? Shuffle all 2,000 results into two random groups 10,000 times: a gap of 2.5 points or more came up <strong>11%</strong> of the time (the chi-square test says 9.9%). The usual bar is 5%, so this is <strong>not significant</strong>. With the same rates on 10,000 questions each, p drops to 0.00000018: more data makes the same gap convincing.',
+    ],
+    example: { title: 'Read the result', steps: [
+      'Hypothesis (the boring one, the “null”): A and B are equally good.',
+      'Gap 0.025, interval −0.005 … 0.055 → includes 0.',
+      'p = 0.11 > 0.05 → cannot rule out luck. Do not ship B on this alone.',
+      'Same rates, 10× the data: p ≈ 2 × 10⁻⁷ → the gap is real.',
+    ] },
+    note: { title: 'Watch out', text: 'A p-value is not “the chance that B is better”. It is the chance of data this extreme if there were no difference. And a tiny p with a tiny gap can still not be worth shipping: look at the size of the gap and its interval, not only p.' },
+    plain: [
+      { term: 'confidence interval', means: 'A range that, built this way, holds the true value 95% of the time: estimate ± 1.96 standard errors.', everyday: '“Between 20 and 30 minutes away”, instead of a single guess.', ai: 'Report eval scores as 0.85 ± 0.07, not just 0.85.' },
+      { term: 'standard error', means: 'The spread of an estimate from sample to sample; it shrinks like 1 / √n.', everyday: 'Asking 4× as many people halves the wobble in a poll.', ai: 'Why a 100-question eval cannot tell 84% from 86%.' },
+      { term: 'p-value', means: 'If there were no real difference, the chance of a gap at least this big.', everyday: 'How often a fair coin gives 8 heads in 10: about 5% of the time.', ai: 'A/B tests on prompts, models and features use it to avoid chasing noise.' },
+      { term: 'A/B test / significance', means: 'Show version A to one random group and B to another, then test whether the gap is bigger than luck (usually p < 0.05).', everyday: 'Two shop window designs on two random weeks.', ai: 'How teams decide whether a new model or prompt really helps users.' },
+    ],
+    lines: span(code, '# A/B test', 'p_value ='),
+    facts: [
+      { label: 'A, B', value: '12%, 14.5%' },
+      { label: 'Gap, 95% interval', value: '−0.5 … 5.5 pts' },
+      { label: 'p-value', value: '0.11', hint: '> 0.05', hot: true },
+      { label: '10× the data', value: 'p ≈ 2e-7' },
+    ],
+    view: () => row(
+      col(
+        table({ title: 'two prompts, 1,000 questions each', cols: ['good', 'not good', 'rate'], lead: (i) => (i === 0 ? 'prompt A' : 'prompt B'),
+          rows: [[120, 880, '12%'], [145, 855, '14.5%']], rowTone: (i) => (i === 1 ? 'keep' : '') }),
+        table({ title: 'is the gap real?', cols: ['questions each', 'gap', '95% interval', 'p-value'], wave: true,
+          rows: [['1,000', '2.5 pts', '−0.5 … 5.5', '0.11 (shuffle), 0.099'], ['10,000', '2.5 pts', 'narrower', '0.00000018']],
+          rowTone: (i) => (i === 0 ? 'drop' : 'keep') }),
+        callout('p &lt; 0.05 is the usual bar.<br>1,000 each: <strong>not significant</strong>. 10,000 each: <strong>significant</strong>.'),
+      ),
+      col(
+        codeBox(PY_AB, 'python', 'ab_test.py'),
+        output(OUT_AB, { title: 'Output', tone: (i) => (i === 1 ? 'a' : i === 2 || i === 3 ? 'drop' : i === 4 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'Next word',
     title: 'A language model outputs a distribution',
     kind: 'Concept',
@@ -626,6 +774,44 @@ export const lesson: Lesson = {
         output(OUT_CE, { title: 'Output', tone: (i) => (i < 2 || i === 5 ? 'keep' : i === 4 ? 'null' : 'a') }),
         callout('The right word “mat” got 0.614 → loss <strong>0.488</strong>.', 'keep'),
       ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about probability and statistics',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'The most asked are 6 (Bayes, often as the rare-disease puzzle), 7 (p-values) and 8 (how you would run an A/B test). For AI engineering roles, 9 (cross-entropy) and 10 (pass@k) come up too.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Two classic slips: saying a p-value is “the chance the result is true”, and forgetting the base rate in Bayes. Practise the rare-disease puzzle until 0.167 feels obvious.' },
+    view: () => row(col(...PS_QA.slice(0, 5)), col(...PS_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (the last part of the code panel); they run on their own.',
+      'Exercise 2 surprises almost everyone: with a positive result from a 99% test you are only 16.7% likely to be sick, because healthy people are so many more that their 5% false alarms outnumber the real cases.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Work it out by hand, counting people where you can (out of 10,000, how many?).',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one number and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'How many questions per prompt would you need for the 2.5-point gap of step 9 to reach p < 0.05? Try 2,000, 3,000 and 5,000 each with the chi-square test and find roughly where it crosses.' },
+    lines: span(code, '# practice', 'print("P5"'),
+    view: () => row(
+      col(...PS_PRACTICE),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 1 ? 'hot' : i === 3 ? 'keep' : i === 8 ? 'drop' : i === 9 ? 'keep' : '') })),
     ),
   },
   ],
