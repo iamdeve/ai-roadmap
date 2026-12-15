@@ -1,16 +1,19 @@
 // 01 · Optimization: the loss, the gradient, gradient descent, the learning
-// rate, local minima, mini-batch SGD, two weights, momentum, Adam, and a
-// learning-rate schedule.
+// rate, local minima, mini-batch SGD, two weights, momentum, Adam, a
+// learning-rate schedule, gradient descent on a real model (and why features
+// are scaled), ten interview questions with model answers, and five practice
+// exercises with checked answers.
 //
 // Drawn as flat 2D diagrams: the loss is a real curve on a coordinate plane,
 // each walk is a trace table plus the points it visits, and each step has
 // code with its output. Every output below was printed by Python 3.11 with
-// NumPy 1.25 (run, not typed). PyTorch is not installed here, so it is only
-// named in the notes; the NumPy code does the same maths.
+// NumPy 1.25 (run, not typed); step 11 and the practice answers were added
+// later and printed by Python 3.13 with NumPy 2.5.5. PyTorch is not installed
+// here, so it is only named in the notes; the NumPy code does the same maths.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
-import { code as codeBox, col, fn, output, plane, row, table } from '../views';
+import { code as codeBox, col, fn, output, plane, row, table, type Tone } from '../views';
 
 // ---------------------------------------------------------------- code panel
 const code = `import numpy as np
@@ -53,7 +56,51 @@ def lr_at(e):
     if e < warm:
         return peak * (e + 1) / warm
     t = (e - warm) / (epochs - warm - 1)
-    return peak * (0.05 + 0.95 * 0.5 * (1 + math.cos(math.pi * t)))`;
+    return peak * (0.05 + 0.95 * 0.5 * (1 + math.cos(math.pi * t)))
+
+# a real model: fit price = w * size + b
+err = w * sizes + b - prices
+w -= lr * 2 * (err * sizes).mean()
+b -= lr * 2 * err.mean()
+# raw sizes: lr 1e-4 too slow, 2e-4 blows up
+# scaled sizes: lr 0.1, 50 steps -> best MSE 7.2
+
+# practice: solutions (each runs on its own)
+# P1. two steps by hand
+import math
+import numpy as np
+w, lr = 0.0, 0.1
+for step in [1, 2]:
+    w = w - lr * 2 * (w - 3)          # grad of (w - 3)**2
+    print("P1 step", step, "w =", round(w, 2))
+
+# P2. find the largest safe learning rate
+for lr in [0.9, 1.0, 1.1]:
+    w = 0.0
+    for _ in range(20):
+        w = w - lr * 2 * (w - 3)
+    print("P2 lr", lr, "after 20 steps w =", round(w, 2))
+
+# P3. check a gradient with numbers
+L = lambda w: (w - 3) ** 2
+h = 1e-5
+print("P3 formula", 2 * (1 - 3), "| numeric", round((L(1 + h) - L(1 - h)) / (2 * h), 4))
+
+# P4. updates per epoch
+for batch in [32, 256, 10_000]:
+    print("P4 batch", batch, "->", math.ceil(10_000 / batch), "updates per epoch")
+
+# P5. fit y = 2x + 1 by gradient descent
+rng = np.random.default_rng(0)
+x = rng.uniform(-1, 1, 200)
+y = 2 * x + 1 + rng.normal(0, 0.1, 200)
+w = b = 0.0
+for _ in range(300):
+    err = w * x + b - y
+    w -= 0.3 * 2 * (err * x).mean()
+    b -= 0.3 * 2 * err.mean()
+print("P5 gradient descent w", round(w, 3), "b", round(b, 3),
+      "| polyfit", np.polyfit(x, y, 1).round(3))`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 const PY_LOSS = `def loss(w):
@@ -229,6 +276,107 @@ const OUT_SCHED = `0 1.0e-04
 10 1.9e-04
 15 5.7e-05
 19 1.5e-05`;
+
+const PY_REAL = `sizes = np.array([50, 60, 80, 100, 120.0])     # m2
+prices = np.array([150, 170, 230, 280, 330.0])  # $1000s
+
+def fit(x, y, lr, steps):
+    w = b = 0.0
+    for _ in range(steps):
+        err = w * x + b - y              # prediction - truth
+        w -= lr * 2 * (err * x).mean()   # d MSE / d w
+        b -= lr * 2 * err.mean()         # d MSE / d b
+    return w, b, ((w * x + b - y) ** 2).mean()
+
+w, b = np.polyfit(sizes, prices, 1)
+print("best line: w", round(w, 3), "b", round(b, 2),
+      "MSE", round(((w * sizes + b - prices) ** 2).mean(), 2))
+for lr in [1e-4, 2e-4]:                  # raw sizes
+    with np.errstate(over="ignore", invalid="ignore"):
+        w, b, mse = fit(sizes, prices, lr, 1000)
+    print("raw    lr", lr, "1000 steps: b", f"{b:.3g}", "MSE", f"{mse:.3g}")
+z = (sizes - sizes.mean()) / sizes.std()  # scaled sizes
+for steps in [10, 50]:
+    w, b, mse = fit(z, prices, 0.1, steps)
+    print("scaled lr 0.1", steps, "steps: b", round(b, 1), "MSE", round(mse, 2))`;
+const OUT_REAL = `best line: w 2.616 b 17.5 MSE 7.2
+raw    lr 0.0001 1000 steps: b 0.339 MSE 33.4
+raw    lr 0.0002 1000 steps: b -1.14e+289 MSE inf
+scaled lr 0.1 10 steps: b 207.1 MSE 679.5
+scaled lr 0.1 50 steps: b 232.0 MSE 7.2`;
+
+const PY_PRACTICE = `# P1. two steps by hand
+import math
+import numpy as np
+w, lr = 0.0, 0.1
+for step in [1, 2]:
+    w = w - lr * 2 * (w - 3)          # grad of (w - 3)**2
+    print("P1 step", step, "w =", round(w, 2))
+
+# P2. find the largest safe learning rate
+for lr in [0.9, 1.0, 1.1]:
+    w = 0.0
+    for _ in range(20):
+        w = w - lr * 2 * (w - 3)
+    print("P2 lr", lr, "after 20 steps w =", round(w, 2))
+
+# P3. check a gradient with numbers
+L = lambda w: (w - 3) ** 2
+h = 1e-5
+print("P3 formula", 2 * (1 - 3), "| numeric", round((L(1 + h) - L(1 - h)) / (2 * h), 4))
+
+# P4. updates per epoch
+for batch in [32, 256, 10_000]:
+    print("P4 batch", batch, "->", math.ceil(10_000 / batch), "updates per epoch")
+
+# P5. fit y = 2x + 1 by gradient descent
+rng = np.random.default_rng(0)
+x = rng.uniform(-1, 1, 200)
+y = 2 * x + 1 + rng.normal(0, 0.1, 200)
+w = b = 0.0
+for _ in range(300):
+    err = w * x + b - y
+    w -= 0.3 * 2 * (err * x).mean()
+    b -= 0.3 * 2 * err.mean()
+print("P5 gradient descent w", round(w, 3), "b", round(b, 3),
+      "| polyfit", np.polyfit(x, y, 1).round(3))`;
+const OUT_PRACTICE = `P1 step 1 w = 0.6
+P1 step 2 w = 1.08
+P2 lr 0.9 after 20 steps w = 2.97
+P2 lr 1.0 after 20 steps w = 0.0
+P2 lr 1.1 after 20 steps w = -112.01
+P3 formula -4 | numeric -4.0
+P4 batch 32 -> 313 updates per epoch
+P4 batch 256 -> 40 updates per epoch
+P4 batch 10000 -> 1 updates per epoch
+P5 gradient descent w 1.987 b 0.992 | polyfit [1.987 0.992]`;
+
+// ---------------------------------------------------------------- interview and practice cards
+/** A left-aligned card: a question or an exercise, then its answer. */
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const OPT_QA = [
+  card('1. Explain gradient descent, with one step by hand.', 'The gradient is the slope of the loss for each weight. Step against it: w ← w − lr · gradient. For (w − 3)² at w = 0 with lr 0.25: slope −6, so w = 0 − 0.25 · (−6) = 1.5 (step 3). Repeat until the loss stops falling.'),
+  card('2. What is the learning rate, and what if it is wrong?', 'The size of each step. Too small: slow (lr 0.05 is at 1.03 after 4 steps). Too big: overshoots and diverges (lr 1.05 jumps 6.3, −0.63, 6.99, step 4). Tune it on a log scale; NaN or inf loss usually means it is too high.'),
+  card('3. Batch, stochastic and mini-batch gradient descent?', 'Batch uses all rows per step: exact but slow. Stochastic uses one row: fast and very noisy. Mini-batch (32 to 512 rows) is the practical middle and suits GPUs (step 6). 10,000 rows in batches of 32 = 313 updates per epoch.'),
+  card('4. Local minima and saddle points: do they matter?', 'On a bumpy loss the start decides where you end (step 5: −0.5 → 0.82, 6.5 → 4.76, stuck). In huge networks most bad flat spots are saddle points, and mini-batch noise and momentum help escape them. Linear and logistic regression are convex: one minimum.'),
+  card('5. Why does plain gradient descent zigzag?', 'When the loss is a long, narrow valley one weight is much steeper than another (5 times in step 7). A rate safe for the steep one is slow for the flat one, so steps bounce across the valley. Fixes: scale features, momentum, Adam.'),
+  card('6. What does momentum do?', 'It keeps a running direction: v = β·v + gradient, w ← w − lr·v. Bounces across the valley cancel out and the steady downhill direction builds up, so it gets there in fewer steps (step 8).'),
+  card('7. How does Adam differ from SGD?', 'Adam keeps a running mean of the gradient (momentum) and of its square, and divides by the square root of the second, so each weight gets its own step size (step 9). It works well with little tuning; AdamW adds weight decay and is the default for Transformers.'),
+  card('8. Why use a learning-rate schedule?', 'Big steps early cover ground; small steps late settle in the bottom. Warm-up protects random starting weights from wild early gradients. Warm-up then cosine decay, peak 3e-4, is a common default (step 10).'),
+  card('9. Why scale features before gradient descent?', 'One learning rate serves all weights. Raw house sizes made dw about 90 times steeper than db: lr 1e-4 left MSE at 33.4, 2e-4 blew up. Scaled, lr 0.1 reached the best MSE (7.2) in 50 steps (step 11).'),
+  card('10. How do you know training is working?', 'The training loss falls, then flattens; the validation loss falls too. Check gradients numerically on a small case (practice 3). If the loss is flat, raise the learning rate or check the data; if it jumps or turns NaN, lower it.'),
+];
+
+const OPT_PRACTICE = [
+  card('1. Two steps by hand', 'Loss (w − 3)², start w = 0, lr 0.1. Compute w after step 1 and step 2 on paper.'),
+  card('2. The largest safe learning rate', 'Same loss, start 0, 20 steps with lr 0.9, 1.0 and 1.1. Predict each result first: settles, bounces or blows up?'),
+  card('3. Check a gradient with numbers', 'Compare the formula 2(w − 3) at w = 1 with the numeric slope (L(w + h) − L(w − h)) / 2h, h = 1e-5. This is how frameworks test their gradients.'),
+  card('4. Updates per epoch', '10,000 training rows. How many weight updates per epoch with batch size 32, 256 and 10,000 (full batch)?'),
+  card('5. Fit a line by gradient descent', 'Make 200 points y = 2x + 1 + noise, x between −1 and 1. Find w and b with your own loop (lr 0.3, 300 steps) and compare with np.polyfit.'),
+  card('6. Say it out loud', 'Explain gradient descent to a friend as walking down a foggy hill: what is the slope, what is the step size, and what goes wrong with steps that are too big?', 'keep'),
+];
 
 // ---------------------------------------------------------------- data
 type XY = [number, number];
@@ -733,6 +881,79 @@ export const lesson: Lesson = {
         codeBox(PY_SCHED, 'python', 'schedule.py'),
         output(OUT_SCHED, { title: 'Output', tone: (i) => (i < 3 ? 'a' : i === 3 ? 'keep' : '') }),
       ),
+    ),
+  },
+  {
+    label: 'On a real model',
+    title: 'Gradient descent on a real model, and why features are scaled',
+    kind: 'In AI',
+    body: [
+      'Everything so far used a made-up loss. Here is the real thing: fit a line <code>price = w · size + b</code> to 5 houses by gradient descent. The loss is the mean squared error (MSE); its gradient has one entry per weight: <code>dw = 2 · mean(err · size)</code> and <code>db = 2 · mean(err)</code>, where <code>err</code> is prediction minus truth. The best possible line has MSE <strong>7.2</strong>.',
+      'On the raw sizes (50 to 120 m²) it struggles. Size is large, so <code>dw</code> is huge and only a tiny learning rate is safe: at 1e-4, after 1,000 steps the bias b has crawled to <strong>0.339</strong> and MSE is still 33.4. Double it to 2e-4 and it blows up to infinity. This is the long, narrow valley of step 7: w and b feel very different slopes.',
+      '<strong>Scale</strong> the sizes to mean 0 and spread 1 and the valley becomes round. Now lr 0.1 is safe, and <strong>50 steps</strong> reach the best MSE, 7.2. This is why features are standardised before gradient descent, and why networks use normalisation layers inside.',
+    ],
+    example: { title: 'One gradient by hand, raw sizes, w = b = 0', steps: [
+      'Every prediction is 0, so err = −price: −150, −170, −230, −280, −330.',
+      'db = 2 · mean(err) = 2 · (−232) = <strong>−464</strong>.',
+      'dw = 2 · mean(err · size) = 2 · (−(150·50 + 170·60 + 230·80 + 280·100 + 330·120) / 5) = 2 · (−20,740) = <strong>−41,480</strong>: about 90 times steeper than b.',
+    ] },
+    note: { title: 'Interview', text: '“Why scale features?” Gradient descent takes one learning rate for all weights. If one feature is in the hundreds and another near 1, their slopes differ by orders of magnitude, so the safe rate for one is far too slow for the other. Scaling makes the loss bowl round.' },
+    plain: [
+      { term: 'MSE gradient', means: 'How the mean squared error changes as each weight changes: 2 · mean(error · input) for w, 2 · mean(error) for b.', everyday: 'Which way, and how hard, to turn each dial to shrink the average miss.', ai: 'Backpropagation computes exactly this for every weight of a network.' },
+      { term: 'standardise (scale)', means: 'Subtract the mean, divide by the standard deviation, so a feature has mean 0 and spread 1.', everyday: 'Converting marks out of 20 and out of 200 to the same scale before comparing.', ai: 'StandardScaler for classic models; LayerNorm and BatchNorm inside networks.' },
+      { term: 'diverge', means: 'Steps grow instead of shrinking, and the loss goes to infinity.', everyday: 'Over-correcting a skid until the car spins.', ai: 'A loss of NaN or inf in training usually means the learning rate is too high.' },
+    ],
+    lines: span(code, '# a real model', 'b -= lr * 2 * err.mean()'),
+    facts: [
+      { label: 'Best MSE', value: '7.2', hint: 'np.polyfit' },
+      { label: 'Raw, lr 1e-4', value: 'MSE 33.4', hint: 'after 1,000 steps' },
+      { label: 'Raw, lr 2e-4', value: 'inf', hint: 'blew up' },
+      { label: 'Scaled, lr 0.1', value: 'MSE 7.2', hint: 'after 50 steps', hot: true },
+    ],
+    view: () => row(
+      table({ title: 'same 5 houses, two ways', cols: ['lr', 'steps', 'MSE'], rows: [
+        ['1e-4', '1,000', '33.4'], ['2e-4', '1,000', 'inf'], ['0.1', '10', '679.5'], ['0.1', '50', '7.2'],
+      ], lead: (i) => (i < 2 ? 'raw sizes' : 'scaled sizes'), rowTone: (i) => (i === 1 ? 'drop' : i === 3 ? 'keep' : i === 0 ? 'a' : ''),
+        caption: 'The best line has MSE 7.2. Only the scaled run gets there.' }),
+      col(codeBox(PY_REAL, 'python', 'fit_line.py'), output(OUT_REAL, { title: 'Output', tone: (i) => (i === 2 ? 'drop' : i === 4 ? 'keep' : i === 1 ? 'a' : '') })),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about gradient descent',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'If you can do question 1 on a whiteboard (one step by hand, with numbers), every other answer becomes easier to explain.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Do not say the gradient points to the minimum. It points uphill, in the direction of steepest increase, and only right here. That is why we step against it, and in small steps.' },
+    view: () => row(col(...OPT_QA.slice(0, 5)), col(...OPT_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise before you look at the output. The answers were printed by running the solutions (the last part of the code panel); they run on their own.',
+      'Exercise 2 is worth doing by hand first. For the loss (w − 3)², any learning rate below 1 settles at 3, exactly 1 bounces between 0 and 6 forever, and above 1 it blows up (−112 after 20 steps at 1.1).',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Work it out by hand or write the code yourself.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing (the learning rate, the start, the batch size) and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Add momentum to exercise 5 and count how many steps it needs to get within 0.01 of polyfit’s answer, with and without it. Then repeat exercise 5 with x drawn from 0 to 100 instead of −1 to 1 and find the largest learning rate that still works.' },
+    lines: span(code, '# practice: solutions', 'print("P5 gradient descent w"'),
+    view: () => row(
+      col(...OPT_PRACTICE),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 2 ? 'keep' : i === 3 ? 'a' : i === 4 ? 'drop' : i === 9 ? 'keep' : '') })),
     ),
   },
   ],
