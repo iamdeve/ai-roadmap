@@ -196,6 +196,58 @@ print("test, once:", round(final.score(X_te, y_te), 3))`;
 const OUT_NEST = `best_score_ (picked): 0.92
 nested CV (honest):   0.911 ± 0.035
 test, once: 0.873`;
+const PY_PRACTICE = `# P1. a validation curve for k in KNN
+import numpy as np
+from sklearn.datasets import make_moons
+from sklearn.model_selection import train_test_split, cross_val_score
+from sklearn.neighbors import KNeighborsClassifier
+X, y = make_moons(n_samples=600, noise=0.3, random_state=0)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25, random_state=0)
+for k in [1, 5, 15, 31, 75, 151]:
+    s = cross_val_score(KNeighborsClassifier(n_neighbors=k), X_tr, y_tr, cv=5).mean()
+    print("k =", k, "cv accuracy", round(float(s), 3))
+
+# P2. count the fits before you press run
+from sklearn.model_selection import GridSearchCV
+from sklearn.svm import SVC
+grid = {"C": [0.1, 1, 10, 100], "gamma": [0.01, 0.1, 0.3, 1, 3]}
+gs = GridSearchCV(SVC(), grid, cv=5).fit(X_tr, y_tr)
+print("combinations", len(gs.cv_results_["params"]), "| fits", len(gs.cv_results_["params"]) * 5, "+ 1 refit")
+
+# P3. random search on a random forest
+from scipy.stats import randint
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import RandomizedSearchCV
+space = {"n_estimators": randint(50, 400), "max_depth": randint(2, 12), "min_samples_leaf": randint(1, 20)}
+rs = RandomizedSearchCV(RandomForestClassifier(random_state=0), space, n_iter=20, cv=5, random_state=0).fit(X_tr, y_tr)
+print("best", rs.best_params_, "| cv", round(float(rs.best_score_), 3), "| test", round(float(rs.score(X_te, y_te)), 3))
+
+# P4. sample a learning rate on a log scale
+from scipy.stats import loguniform
+lr = loguniform(1e-5, 1e-1).rvs(10_000, random_state=0)
+print("share below 1e-3:", round(float((lr < 1e-3).mean()), 3), "| median:", f"{np.median(lr):.1e}")
+
+# P5. leakage: choose features before or inside cross-validation
+from sklearn.feature_selection import SelectKBest, f_classif
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+rng = np.random.default_rng(0)
+Xn, yn = rng.normal(size=(100, 10_000)), rng.integers(0, 2, 100)   # pure noise
+X_sel = SelectKBest(f_classif, k=20).fit_transform(Xn, yn)          # looked at all rows
+print("leaky   ", round(float(cross_val_score(LogisticRegression(), X_sel, yn, cv=5).mean()), 3))
+pipe = make_pipeline(SelectKBest(f_classif, k=20), LogisticRegression())
+print("pipeline", round(float(cross_val_score(pipe, Xn, yn, cv=5).mean()), 3))`;
+const OUT_PRACTICE = `k = 1 cv accuracy 0.898
+k = 5 cv accuracy 0.907
+k = 15 cv accuracy 0.918
+k = 31 cv accuracy 0.913
+k = 75 cv accuracy 0.909
+k = 151 cv accuracy 0.893
+combinations 20 | fits 100 + 1 refit
+best {'max_depth': 7, 'min_samples_leaf': 1, 'n_estimators': 373} | cv 0.916 | test 0.873
+share below 1e-3: 0.506 | median: 9.4e-04
+leaky    0.87
+pipeline 0.48`;
 
 // ---------------------------------------------------------------- code panel: every snippet, in run order
 const PARTS = [
@@ -204,6 +256,7 @@ const PARTS = [
   ['grid search', PY_GRID], ['random search', PY_RAND], ['grid vs random, 9 tries', PY_GVR],
   ['log scale', PY_LOG], ['successive halving', PY_HALF], ['Bayesian search (Optuna)', PY_OPT],
   ['tune the whole pipeline', PY_PIPE], ['nested CV, then test once', PY_NEST],
+  ['practice: solutions', PY_PRACTICE],
 ];
 const code = PARTS.map(([t, src], i) => `# ${i + 1}. ${t}\n${src}`).join('\n\n');
 /** Code-panel lines of part k (1-based), header to last line. */
@@ -212,6 +265,33 @@ const part = (k: number): number[] => {
   const b = k < PARTS.length ? lineOf(code, `# ${k + 1}. `) - 2 : code.split('\n').length;
   return Array.from({ length: b - a + 1 }, (_, i) => a + i);
 };
+
+// ---------------------------------------------------------------- interview and practice cards
+/** A left-aligned card: a question or an exercise, then its answer. */
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const HP_QA = [
+  card('1. Parameter or hyperparameter?', 'A parameter is learned from the data during fit (a tree’s split at x1 ≤ 0.31, a network’s weights). A hyperparameter is set before training and controls how it learns (max_depth, C, learning rate, batch size).'),
+  card('2. Why a validation set, if I already have a test set?', 'Every score you choose by is used up. Pick among 100 settings using the test set and the winner looks better than it is (step 4: 0.922 on test, 0.903 on fresh data). Tune on validation or cross-validation; open the test set once, at the end.'),
+  card('3. Grid search or random search?', 'Grid tries every combination; cost multiplies with each knob. Random search samples the space: with the same budget it tries many more values of each knob (step 7: 9 values of C instead of 3), and usually only a few knobs matter. Random is the better default for more than two knobs.'),
+  card('4. Why search the learning rate or C on a log scale?', 'They act by order of magnitude: 0.001 and 0.01 differ as much as 1 and 10. Uniform sampling between 0.001 and 100 puts 99% of tries above 1 (step 8: 0.98% below 1); log-uniform spreads them evenly across the five decades.'),
+  card('5. What is Bayesian optimisation (Optuna)?', 'It uses the scores of earlier trials to choose the next one, spending more tries near good regions. Optuna’s default (TPE) models which settings scored well vs badly. Best when each trial is expensive, like training a network (step 10).'),
+  card('6. What is successive halving / Hyperband?', 'Start many candidates on a little data or few epochs, keep the best third, give them more, repeat (step 9: 27 → 9 → 3 candidates on 50 → 150 → 450 rows). It cuts cost because bad settings are dropped early.'),
+  card('7. How can tuning leak information?', 'Any step that learns from data (scaling, feature selection, filling gaps) must be fit inside each fold. Put it in a Pipeline and tune the pipeline (step 11). Fitting it on all rows first lets validation rows shape training, and scores come out too high.'),
+  card('8. What is nested cross-validation, and when do you need it?', 'An outer CV loop around the whole tuning search, so each outer fold scores a model whose settings were chosen without it (step 12: 0.911 ± 0.035 vs 0.920 picked). Use it to report an honest score when data is small and you cannot spare a test set.'),
+  card('9. Which knobs do you tune first on a neural network?', 'Learning rate first, then batch size and the number of epochs (or early stopping), then model size and regularisation (dropout, weight decay). For fine-tuning: BERT around 2e-5 to 5e-5; LoRA around 1e-4 to 2e-4 with rank r of 8 to 64.'),
+  card('10. Tuning made only +0.5%. What now?', 'Normal. Tuning rarely beats better data, better features or a better model family. Check the gap between training and validation score first: a big gap means overfitting (regularise, get data); both low means underfitting (a bigger model or better features).'),
+];
+
+const HP_PRACTICE = [
+  card('1. A validation curve for k', 'KNN on the same moons: try n_neighbors 1, 5, 15, 31, 75, 151 with 5-fold CV. Which k wins? Which values underfit and which overfit?'),
+  card('2. Count the fits first', 'GridSearchCV with C in 4 values, gamma in 5 values and cv = 5. How many fits before you press run?'),
+  card('3. Random search on a forest', 'RandomizedSearchCV on a RandomForest: n_estimators 50 to 400, max_depth 2 to 12, min_samples_leaf 1 to 20, 20 tries. Report the best setting, its CV score and the test score once.'),
+  card('4. Sample a learning rate', 'Draw 10,000 learning rates log-uniformly between 1e-5 and 1e-1. What share fall below 1e-3? Why is that the answer you expect?'),
+  card('5. Catch a leak', 'Random noise: 100 rows, 10,000 columns, random labels. Pick the 20 “best” columns using all rows, then cross-validate. Then do the same inside a Pipeline. Explain the gap.'),
+  card('6. Say it out loud', 'Explain to a teammate, in two sentences, why the score of the setting you picked is too optimistic.', 'keep'),
+];
 
 // ---------------------------------------------------------------- data for the drawings (from the runs)
 const DEPTHS = [1, 2, 3, 4, 6, 8, 12, 16];
@@ -686,6 +766,44 @@ export const lesson: Lesson = {
         callout('Same method everywhere: a validation set (or eval set) chooses, a held-back set reports, once.', 'keep'),
         callout('Order: learning rate → early stopping → regularisation → network size.'),
       ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about tuning',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'The questions that catch people most often are 2, 7 and 8: they are all about the same idea, that every score you choose by is used up and stops being an honest estimate.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: '“I tuned on the test set” is the most common red flag in take-home tasks. Say out loud which data you tuned on and which data you scored on once, and interviewers relax.' },
+    view: () => row(col(...HP_QA.slice(0, 5)), col(...HP_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise before you look at the output. The answers were printed by running the solutions (part 13 of the code panel); the solutions run on their own, from the same moons split as step 1.',
+      'Exercise 5 is the one to remember: on pure noise, choosing columns before cross-validation scores 0.87, and the honest pipeline scores 0.48, a coin flip.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Write the code yourself; the solutions are short.',
+      'Compare with the output line for that exercise.',
+      'Change one thing (the range, the number of tries, the seed) and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Rewrite exercise 3 with Optuna, 20 trials, and compare its best CV score with the random search. Then wrap exercise 1 in nested CV and see how far the honest score drops below the picked one.' },
+    lines: part(13),
+    view: () => row(
+      col(...HP_PRACTICE),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 2 || i === 10 ? 'keep' : i === 9 ? 'drop' : '') })),
     ),
   },
   ],
