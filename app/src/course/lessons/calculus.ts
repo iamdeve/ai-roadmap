@@ -1,15 +1,58 @@
 // 01 · Calculus: functions, slope, the derivative, a slope for every x, the
 // rules, partial derivatives, the gradient, the chain rule, vanishing
-// gradients, integrals as area.
+// gradients, backprop on one neuron by hand, integrals as area, then ten
+// interview questions and five practice exercises.
 //
 // Drawn as flat 2D diagrams: functions are real curves on a coordinate plane,
 // every number is shown in a table, and each step has code with its output.
 // Every output below was printed by Python 3.11 with NumPy 1.25 and
-// SymPy 1.14 (run, not typed).
+// SymPy 1.14 (run, not typed); the backprop step and the practice ran with
+// NumPy 2.5.5 on Python 3.13.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
-import { arrow, callout, code as codeBox, col, fn, output, plane, row, table } from '../views';
+import { arrow, callout, code as codeBox, col, fn, output, plane, row, table, type Tone } from '../views';
+
+// ---------------------------------------------------------------- practice solutions (ran with Python 3.13, NumPy 2.5.5)
+const PY_PRACTICE = `import numpy as np
+
+# P1. a derivative by hand: f(x) = 3x² + 2x at x = 1
+f = lambda x: 3 * x**2 + 2 * x
+h = 1e-6
+print("P1 rule 6x + 2 =", 6 * 1 + 2, "tiny gap", round((f(1 + h) - f(1)) / h, 3))
+
+# P2. chain rule: y = (2x + 1)³ at x = 1
+y = lambda x: (2 * x + 1) ** 3
+u = 2 * 1 + 1
+print("P2 chain 3u² · 2 =", 3 * u**2 * 2, "tiny gap", round((y(1 + h) - y(1)) / h, 2))
+
+# P3. partial derivatives: g(x, y) = x²y + y at (2, 3)
+g = lambda x, y: x**2 * y + y
+print("P3 gradient by rule", [2 * 2 * 3, 2**2 + 1],
+      "tiny gap", [round((g(2 + h, 3) - g(2, 3)) / h, 3), round((g(2, 3 + h) - g(2, 3)) / h, 3)])
+
+# P4. flat points: minimum, maximum or neither?  f(x) = x³ − 3x
+d1 = lambda x: 3 * x**2 - 3      # first derivative
+d2 = lambda x: 6 * x             # second derivative
+for x in [-1, 1]:
+    print("P4 x", x, "slope", d1(x), "curvature", d2(x), "->", "minimum" if d2(x) > 0 else "maximum")
+c = lambda x: x**3               # flat at 0, but not a min or a max
+print("P4 x³ near 0:", round(c(-0.1), 3), c(0), round(c(0.1), 3), "-> neither (a flat step)")
+
+# P5. gradient descent on (x − 3)², start at 0
+for lr in [0.1, 1.1]:
+    x = 0.0
+    for _ in range(20):
+        x -= lr * 2 * (x - 3)    # slope of (x − 3)² is 2(x − 3)
+    print("P5 lr", lr, "x after 20 steps", round(x, 3))`;
+const OUT_PRACTICE = `P1 rule 6x + 2 = 8 tiny gap 8.0
+P2 chain 3u² · 2 = 54 tiny gap 54.0
+P3 gradient by rule [12, 5] tiny gap [12.0, 5.0]
+P4 x -1 slope 0 curvature -6 -> maximum
+P4 x 1 slope 0 curvature 6 -> minimum
+P4 x³ near 0: -0.001 0 0.001 -> neither (a flat step)
+P5 lr 0.1 x after 20 steps 2.965
+P5 lr 1.1 x after 20 steps -112.013`;
 
 // ---------------------------------------------------------------- code panel
 const code = `import numpy as np
@@ -48,10 +91,18 @@ sig = 1 / (1 + np.exp(-xs))
 dsig = sig * (1 - sig)
 0.25 ** 10                     # ≈ 1e-06: vanishing
 
+# one neuron: forward, backward, one step
+p = 1 / (1 + np.exp(-(w * x + b)))
+dL_dw = 2 * (p - t) * p * (1 - p) * x
+w = w - lr * dL_dw             # 0.5 -> 0.712, loss 0.0723 -> 0.0317
+
 # integral = area under the curve
 dx = 0.5
 mid = np.arange(0, 3, dx) + dx / 2
-(f(mid) * dx).sum()            # 8.9375, exact 9`;
+(f(mid) * dx).sum()            # 8.9375, exact 9
+
+# practice: solutions (each runs on its own)
+${PY_PRACTICE}`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 const PY_FN = `def f(x):
@@ -161,6 +212,42 @@ const OUT_SIG = `[0.018 0.119 0.5   0.881 0.982]
 5 0.0009765625
 10 9.5367431640625e-07`;
 
+const PY_BP = `def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+x, t = 2.0, 1.0          # input and target
+w, b = 0.5, 0.0          # weights to learn
+
+def loss(w, b):
+    p = sigmoid(w * x + b)
+    return (p - t) ** 2
+
+# forward
+z = w * x + b
+p = sigmoid(z)
+L = (p - t) ** 2
+print(round(z, 3), round(p, 3), round(L, 4))
+
+# backward: one local slope per link, multiplied
+dL_dp = 2 * (p - t)
+dp_dz = p * (1 - p)
+dz_dw, dz_db = x, 1.0
+dL_dw = dL_dp * dp_dz * dz_dw
+dL_db = dL_dp * dp_dz * dz_db
+print(round(dL_dp, 3), round(dp_dz, 3), round(dL_dw, 4), round(dL_db, 4))
+
+# check with a tiny gap
+h = 1e-6
+print(round((loss(w + h, b) - loss(w, b)) / h, 4), round((loss(w, b + h) - loss(w, b)) / h, 4))
+
+# one step downhill, learning rate 1
+w2, b2 = w - 1.0 * dL_dw, b - 1.0 * dL_db
+print(round(w2, 3), round(b2, 3), round(loss(w2, b2), 4))`;
+const OUT_BP = `1.0 0.731 0.0723
+-0.538 0.197 -0.2115 -0.1058
+-0.2115 -0.1058
+0.712 0.106 0.0317`;
+
 const PY_AREA = `dx = 0.5
 mid = np.arange(0, 3, dx) + dx / 2
 print(mid)
@@ -171,6 +258,32 @@ print((f(mid) * dx).sum().round(6))`;
 const OUT_AREA = `[0.25 0.75 1.25 1.75 2.25 2.75]
 8.9375
 8.999975`;
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const CA_QA = [
+  card('1. What is a derivative, in plain words?', 'The slope of a function at one point: how fast the output changes when the input moves a tiny bit. For x² at x = 1 the gap slopes 3, 2.5, 2.1, 2.01 close in on 2 (step 3); the rule 2x gives it for every x (step 4).'),
+  card('2. Why does machine learning need derivatives?', 'Training means lowering a loss. The derivative of the loss with respect to each weight says which way to nudge that weight and how hard. Without it you would have to guess. One step on one neuron cut the loss from 0.0723 to 0.0317 (step 10).'),
+  card('3. What is a partial derivative?', 'The slope along one input while the others stay frozen. For g = x² + y² at (1, 2): 2 along x and 4 along y (step 6). A model has one partial derivative per weight.'),
+  card('4. What is the gradient, and why step against it?', 'The vector of all partial derivatives, [2, 4] at (1, 2) (step 7). It points uphill, the way the function grows fastest. Gradient descent steps the other way: (1, 2) − 0.1 · [2, 4] = (0.8, 1.6), and g falls from 5 to 3.2.'),
+  card('5. State the chain rule and why it matters.', 'The slope of functions inside functions is the product of the local slopes: for y = (3x)², 12 × 3 = 36 at x = 2 (step 8). Backpropagation is the chain rule applied from the loss back to every weight.'),
+  card('6. Walk me through backprop on one neuron.', 'Forward: z = wx + b, p = σ(z), L = (p − t)². Backward: dL/dp · dp/dz · dz/dw = −0.538 × 0.197 × 2 = −0.2115 (step 10). Update: w ← w − lr · dL/dw. Then repeat for every batch.'),
+  card('7. What is the vanishing gradient problem, and the fixes?', 'Backprop multiplies one slope per layer; sigmoid’s slope is at most 0.25, so 10 layers give at most 0.25¹⁰ ≈ 1e-6 (step 9). Fixes: ReLU (slope 1), careful weight initialisation, batch or layer normalisation, and residual connections.'),
+  card('8. How do you tell a minimum from a maximum?', 'At both the slope is 0. The second derivative tells them apart: positive means curving up, a minimum; negative means a maximum. x³ − 3x has a maximum at −1 and a minimum at 1 (practice 4). In many dimensions, a flat point that curves up one way and down another is a saddle point.'),
+  card('9. What is a gradient check?', 'Compare the slope from your formula with a tiny-gap estimate, (L(w + h) − L(w)) / h. On the neuron both gave −0.2115 (step 10). It catches wrong derivatives in hand-written layers.'),
+  card('10. Which derivatives should you know by heart?', 'xⁿ → n·xⁿ⁻¹, eˣ → eˣ, ln x → 1/x (step 5); sigmoid σ → σ(1 − σ) (step 9); ReLU → 1 for x > 0, else 0; (p − t)² → 2(p − t). And the integral is the area under a curve, used for probabilities and AUC (step 11).'),
+];
+
+const CA_PRACTICE = [
+  card('1. A derivative by hand', 'f(x) = 3x² + 2x. Use the rules to find f′(1), then check with a tiny gap.'),
+  card('2. Chain rule', 'y = (2x + 1)³. Find dy/dx at x = 1 by multiplying the outer and inner slopes.'),
+  card('3. Partial derivatives', 'g(x, y) = x²y + y. Find both partial derivatives at (2, 3), then check them with tiny gaps.'),
+  card('4. Minimum, maximum or neither?', 'f(x) = x³ − 3x. Find where the slope is 0 and use the second derivative to say which is which. Then look at x³ near 0: why is it neither?'),
+  card('5. Gradient descent on a parabola', 'Minimise (x − 3)² from x = 0 for 20 steps with learning rates 0.1 and 1.1. Where does each end up, and why?'),
+  card('6. Say it out loud', 'Explain to a web developer, with no symbols, how a network learns from one wrong answer: forward, loss, backward, update.', 'keep'),
+];
 
 // ---------------------------------------------------------------- data
 type XY = [number, number];
@@ -627,6 +740,57 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Backprop by hand',
+    title: 'Backprop by hand: one neuron, one step downhill',
+    kind: 'Why it matters',
+    body: [
+      'Now put the pieces together on the smallest possible network: <strong>one neuron</strong>. It takes x = 2, computes <code>z = w·x + b</code>, squashes it with the sigmoid into a prediction p, and the <strong>loss</strong> L = (p − t)² says how far p is from the target t = 1. The weights start at w = 0.5, b = 0.',
+      '<strong>Forward pass</strong>: z = 0.5 · 2 + 0 = 1, p = σ(1) = 0.731, L = (0.731 − 1)² = <strong>0.0723</strong>. <strong>Backward pass</strong>: the chain rule, one local slope per link: dL/dp = 2(p − t) = −0.538, dp/dz = p(1 − p) = 0.197 (the sigmoid slope from the last step), dz/dw = x = 2. Multiply: <strong>dL/dw = −0.2115</strong>. For the bias dz/db = 1, so dL/db = −0.1058.',
+      'Both slopes are negative, so raising w and b lowers the loss. One <strong>gradient descent</strong> step with learning rate 1 (the Gradient step, and the Optimization lesson): w = 0.5 + 0.2115 = 0.712, b = 0.106, and the loss falls from 0.0723 to <strong>0.0317</strong>. A real network repeats exactly this for millions of weights.',
+    ],
+    example: { title: 'The whole loop in four lines', steps: [
+      'Forward: x = 2 → z = 1 → p = 0.731 → L = 0.0723.',
+      'Back: −0.538 × 0.197 × 2 = <strong>−0.2115</strong> = dL/dw.',
+      'Check: the tiny-gap slope (L(w + h) − L(w)) / h also gives −0.2115. This is a <strong>gradient check</strong>.',
+      'Update: w ← w − 1 · (−0.2115) = 0.712; new loss 0.0317, less than half.',
+    ] },
+    note: { title: 'In practice', text: 'PyTorch does the backward pass for you (loss.backward()), then an optimizer does the update. When you write a layer yourself, a gradient check against the tiny-gap slope is how you prove your derivative is right.' },
+    plain: [
+      { term: 'forward pass', means: 'Run the input through the model to get a prediction, then the loss.', everyday: 'Bake the cake, then taste it.', ai: 'model(x) in PyTorch, then loss_fn(prediction, target).' },
+      { term: 'loss', means: 'One number that says how wrong the prediction is; lower is better. Here the squared gap (p − t)².', everyday: 'How far your dart landed from the bullseye.', ai: 'Training means pushing this number down.' },
+      { term: 'backward pass', means: 'The chain rule from the loss back to every weight: multiply the local slopes along the way.', everyday: 'Tracing a burnt cake back: oven too hot? left in too long?', ai: 'loss.backward() fills in dL/dw for every weight.' },
+      { term: 'gradient check', means: 'Compare the slope from the chain rule with a tiny-gap estimate; they should match.', everyday: 'Checking a sum on a calculator after doing it by hand.', ai: 'The standard test for a hand-written layer or loss.' },
+    ],
+    lines: span(code, '# one neuron', 'w = w - lr'),
+    facts: [
+      { label: 'p = σ(wx + b)', value: '0.731' },
+      { label: 'Loss', value: '0.0723' },
+      { label: 'dL/dw', value: '−0.2115', hot: true },
+      { label: 'Loss after 1 step', value: '0.0317' },
+    ],
+    view: () => row(
+      col(
+        row(
+          callout('x = <strong>2</strong>', 'a'),
+          arrow('w·x + b'),
+          callout('z = <strong>1</strong>', 'a'),
+          arrow('σ'),
+          callout('p = <strong>0.731</strong>', 'a'),
+          arrow('(p − t)²'),
+          callout('L = <strong>0.0723</strong>', 'a'),
+        ),
+        table({ title: 'backward, link by link', cols: ['link', 'local slope', 'value'], wave: true,
+          rows: [['L = (p − t)²', 'dL/dp = 2(p − t)', '−0.538'], ['p = σ(z)', 'dp/dz = p(1 − p)', '0.197'], ['z = w·x + b', 'dz/dw = x', '2'],
+            ['whole chain', 'dL/dw = product', '−0.2115'], ['after one step', 'w 0.5 → 0.712, b 0 → 0.106', 'L 0.0317']],
+          rowTone: (i) => (i === 3 ? 'hot' : i === 4 ? 'keep' : '') }),
+      ),
+      col(
+        codeBox(PY_BP, 'python', 'backprop.py'),
+        output(OUT_BP, { title: 'Output', tone: (i) => (i === 1 ? 'hot' : i === 2 ? 'keep' : i === 3 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'Integral',
     title: 'Integrals: adding up the area',
     kind: 'Concept',
@@ -668,6 +832,44 @@ export const lesson: Lesson = {
         codeBox(PY_AREA, 'python', 'area.py'),
         output(OUT_AREA, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : i === 2 ? 'a' : '') }),
       ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about calculus for AI',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'The most asked are 4 (the gradient), 5 (the chain rule) and 6 (backprop on one neuron). Practise 6 on a whiteboard until you can do it from memory: forward, loss, three slopes multiplied, update.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'The gradient points uphill. Gradient descent subtracts it: w ← w − lr · gradient. Saying “we move along the gradient” is a classic slip.' },
+    view: () => row(col(...CA_QA.slice(0, 5)), col(...CA_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (the last part of the code panel); they run on their own.',
+      'Exercise 5 is the one you said was weak, gradient descent, on the simplest possible loss. With learning rate 0.1 x creeps to 2.965, close to the bottom at 3. With 1.1 every step overshoots further and x flies off to −112.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Work it out by hand, then check with the tiny-gap slope.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one number and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Add a second neuron to step 10: p = σ(w₂ · σ(w₁x + b₁) + b₂). Write dL/dw₁ with the chain rule, check it with a tiny gap, and watch how much smaller it is than dL/dw₂.' },
+    lines: span(code, '# practice', 'P5 lr'),
+    view: () => row(
+      col(...CA_PRACTICE),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 6 ? 'keep' : i === 7 ? 'drop' : '') })),
     ),
   },
   ],
