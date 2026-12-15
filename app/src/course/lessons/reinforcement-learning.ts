@@ -8,6 +8,8 @@
 // Every output below was printed by Python 3.11.4 with NumPy 1.25.2, with
 // np.random.default_rng(0) everywhere (run, not typed). DQN, policy
 // gradients and RLHF are shown as ideas only: torch is not installed.
+// Added for interviews: MDP, on- vs off-policy, DQN's replay and target network,
+// DPO, then ten interview questions and five practice exercises (part 12).
 
 import { esc } from '../../engine/measure';
 import { span } from '../lines';
@@ -71,6 +73,91 @@ function gridWorld(o: {
 }
 
 // ---------------------------------------------------------------- code panel
+// ---------------------------------------------------------------- practice solutions (ran with Python 3.13, NumPy 2.5.5)
+const PY_PRACTICE = `# P0. the world again, so this part runs on its own
+import numpy as np
+N, START, GOAL, PITS = 4, 0, 15, {5, 11}
+MOVES = [(-1, 0), (0, 1), (1, 0), (0, -1)]
+def step(s, a):
+    r, c = divmod(s, N)
+    r = min(max(r + MOVES[a][0], 0), N - 1)
+    c = min(max(c + MOVES[a][1], 0), N - 1)
+    s2 = r * N + c
+    if s2 == GOAL: return s2, 10, True
+    if s2 in PITS: return s2, -10, True
+    return s2, -1, False
+
+# P1. a discounted return by hand
+rewards = [-1, -1, 10]
+for gamma in [0.5, 0.9]:
+    print("P1 gamma", gamma, "G", round(sum(gamma**k * r for k, r in enumerate(rewards)), 3))
+
+# P2. one Q-learning update by hand
+Q = np.zeros((16, 4)); Q[14, 1] = 5.0      # we already know Q(14, right) = 5
+alpha, gamma = 0.5, 0.9
+target = -1 + gamma * Q[14].max()          # from 13, move right to 14
+Q[13, 1] += alpha * (target - Q[13, 1])
+print("P2 target", round(target, 2), "new Q(13, right)", round(Q[13, 1], 2))
+
+# P3. bandit: how much to explore?
+p_win = [0.3, 0.5, 0.7]
+for eps in [0.0, 0.1, 0.5]:
+    rng = np.random.default_rng(0)
+    est, n, wins = np.zeros(3), np.zeros(3), 0
+    for t in range(1000):
+        a = int(rng.integers(3)) if rng.random() < eps else int(np.argmax(est))
+        r = float(rng.random() < p_win[a])
+        n[a] += 1; est[a] += (r - est[a]) / n[a]; wins += r
+    print("P3 eps", eps, "wins", int(wins), "pulls", n.astype(int))
+
+# P4. gamma decides how far ahead the agent looks
+def train(gamma, episodes=500, eps=0.1, seed=0):
+    rng = np.random.default_rng(seed)
+    Q = np.zeros((16, 4))
+    for ep in range(episodes):
+        s = START
+        for t in range(50):
+            a = int(rng.integers(4)) if rng.random() < eps else int(np.argmax(Q[s]))
+            s2, r, done = step(s, a)
+            Q[s, a] += 0.5 * (r + (0 if done else gamma * Q[s2].max()) - Q[s, a])
+            s = s2
+            if done: break
+    s, path = START, [START]
+    while s != GOAL and len(path) < 8 and s not in PITS:
+        s, _, _ = step(s, int(np.argmax(Q[s]))); path.append(s)
+    return path, round(float(Q[START].max()), 2)
+for g in [0.0, 0.9, 0.99]:
+    path, v0 = train(g)
+    print("P4 gamma", g, "V(start)", v0, "greedy path", path)
+
+# P5. decay epsilon: explore early, exploit later
+def train_decay(eps_of, episodes=300, seed=0):
+    rng = np.random.default_rng(seed)
+    Q, rets = np.zeros((16, 4)), []
+    for ep in range(episodes):
+        eps, s, total = eps_of(ep), START, 0
+        for t in range(50):
+            a = int(rng.integers(4)) if rng.random() < eps else int(np.argmax(Q[s]))
+            s2, r, done = step(s, a)
+            Q[s, a] += 0.5 * (r + (0 if done else 0.9 * Q[s2].max()) - Q[s, a])
+            s, total = s2, total + r
+            if done: break
+        rets.append(total)
+    return np.mean(rets[-100:])
+print("P5 fixed eps 0.3, mean return of last 100", round(train_decay(lambda ep: 0.3), 2))
+print("P5 decaying eps,  mean return of last 100", round(train_decay(lambda ep: max(0.01, 1.0 * 0.98**ep)), 2))`;
+const OUT_PRACTICE = `P1 gamma 0.5 G 1.0
+P1 gamma 0.9 G 6.2
+P2 target 3.5 new Q(13, right) 1.75
+P3 eps 0.0 wins 304 pulls [1000    0    0]
+P3 eps 0.1 wins 677 pulls [ 42  32 926]
+P3 eps 0.5 wins 634 pulls [164 170 666]
+P4 gamma 0.0 V(start) -1.0 greedy path [0, 0, 0, 0, 0, 0, 0, 0]
+P4 gamma 0.9 V(start) 1.81 greedy path [0, 4, 8, 9, 10, 14, 15]
+P4 gamma 0.99 V(start) 4.61 greedy path [0, 4, 8, 9, 13, 14, 15]
+P5 fixed eps 0.3, mean return of last 100 -1.08
+P5 decaying eps,  mean return of last 100 4.89`;
+
 const code = `# 1. the world: a 4x4 grid
 import numpy as np
 N = 4
@@ -141,7 +228,36 @@ for ep in range(300):
 policy = Q.argmax(axis=1)  # best action per state
 
 # 10. too many states? a network replaces the table (DQN)
-# 11. LLMs: a reward model learned from human choices (RLHF)`;
+# 11. LLMs: a reward model learned from human choices (RLHF)
+
+# 12. practice: solutions (each runs on its own)
+${PY_PRACTICE}`;
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const RL_QA = [
+  card('1. What is reinforcement learning, and how is it different from supervised learning?', 'An agent acts in an environment and gets a reward after each action; nobody gives it the right action, only a score, often late (step 1). Supervised learning gets the right answer for every row. RL must also explore, because its own actions decide what data it sees.'),
+  card('2. What is an MDP?', 'A Markov decision process: states, actions, how states change, rewards, and a discount γ. Markov means the next state depends only on the state and action now. Our grid is one: 16 states, 4 actions, +10 / −10 / −1 (step 1).'),
+  card('3. Policy, return, value: define each.', 'Policy: the rule state → action (step 3). Return: the sum of rewards from now on, discounted by γ (1.81 for the 6-step route at γ = 0.9, step 4). Value: the expected return from a state when you follow a policy; V(0) = 1.81 under the best policy (step 7).'),
+  card('4. Why discount with γ?', 'A reward now is worth more than one far away, it keeps sums finite in endless tasks, and it sets how far ahead the agent looks. γ = 0 cares only about the next reward; γ near 1 plans far ahead. With γ = 0 our agent never found the goal (practice 4).'),
+  card('5. Exploration vs exploitation?', 'Exploit: pick the best-known action. Explore: try others to learn more. Pure greedy got stuck on the worst bandit arm, 304 wins; ε-greedy with ε = 0.1 found the best arm, 677 wins (step 5). Usually ε starts high and decays.'),
+  card('6. Explain the Bellman equation.', 'The value of a state is the reward of one step plus γ times the value of the best next state: V(s) = max over a of [r + γ V(s′)]. It turns a long sum into a one-step rule; from V(14) = 10 back to V(0) = 1.81 (step 7).'),
+  card('7. Walk me through the Q-learning update.', 'From one sample (s, a, r, s′): target = r + γ · max Q(s′); then Q(s, a) moves a share α toward it. With α = 0.5: Q(14, →) 0 → 5, then Q(13, →) 0 → 1.75 (step 8). The goal’s value flows back one cell per use.'),
+  card('8. On-policy vs off-policy? Model-free vs model-based?', 'Q-learning is off-policy: its target uses the best next action even while it explores. SARSA is on-policy: it uses the action it really takes. Both are model-free: they learn from samples, never the rules. Model-based methods learn or are given the rules and plan with them.'),
+  card('9. How does DQN work, and why is it hard to train?', 'A network replaces the Q-table: state in, one Q per action out, trained toward r + γ max Q(s′) (step 10). Targets move as the network learns and samples in a row are alike, so DQN adds experience replay and a slowly updated target network.'),
+  card('10. What are RLHF and DPO?', 'RLHF: people pick the better of two answers, a reward model learns those preferences, then PPO tunes the LLM toward high scores (step 11). DPO trains the LLM straight on the preference pairs, with no reward model and no PPO. Main risk in both: reward hacking.'),
+];
+
+const RL_PRACTICE = [
+  card('1. A discounted return by hand', 'Rewards −1, −1, +10. Compute the return with γ = 0.5 and with γ = 0.9 on paper.'),
+  card('2. One Q update by hand', 'Q(14, →) is already 5. The agent moves 13 → 14 (reward −1). With α = 0.5 and γ = 0.9, what is the target, and the new Q(13, →)?'),
+  card('3. How much to explore?', 'Run the 3-armed bandit for 1,000 pulls with ε = 0, 0.1 and 0.5. Which wins most, and why does ε = 0.5 lose to 0.1?'),
+  card('4. γ decides how far ahead the agent looks', 'Train Q-learning on the grid with γ = 0, 0.9 and 0.99. Print V(start) and the greedy path. What goes wrong at γ = 0?'),
+  card('5. Decay ε', 'Compare a fixed ε = 0.3 with ε that starts at 1 and shrinks by 2% per episode. Which has the better mean return over the last 100 episodes, and why?'),
+  card('6. Say it out loud', 'Explain to a friend who builds web apps, with no maths, how a chat model learns from thumbs up and thumbs down, and what reward hacking would look like there.', 'keep'),
+];
 
 // ---------------------------------------------------------------- snippets + real outputs
 // Each snippet ran after the step-1 code (step, N, START, GOAL, PITS, MOVES).
@@ -323,6 +439,7 @@ export const lesson: Lesson = {
       'Supervised learning learns from labelled answers. <strong>Reinforcement learning</strong> (RL) has no answers: an <strong>agent</strong> tries <strong>actions</strong> in an <strong>environment</strong>, and the environment sends back a number called the <strong>reward</strong> (good = high, bad = low). The agent’s job is to collect as much reward as it can.',
       'Our environment, used in every step: a 4 × 4 grid. Cells are numbered 0 to 15. The agent starts at <code>S</code> (cell 0). Reaching <code>G</code> (cell 15) gives <strong>+10</strong> and ends the game; a pit (cells 5, 11) gives <strong>−10</strong> and ends it; every other move costs <strong>−1</strong>, so short routes are better.',
       'The <strong>state</strong> is where the agent is now (a cell number). There are 4 actions: 0 = ↑, 1 = →, 2 = ↓, 3 = ←. Bumping into a wall leaves you where you were. <code>step(s, a)</code> returns the next state, the reward, and whether the game is over.',
+      'This setup has a name you will hear in interviews: a <strong>Markov decision process</strong> (MDP), written (S, A, P, R, γ): states, actions, how states change, rewards, and the discount of step 4. <strong>Markov</strong> means the next state and reward depend only on the state and action now, not on how you got there.',
     ],
     example: { title: 'Read the loop', steps: [
       'State 0, action 1 (→): the agent moves to cell 1, reward −1, not done.',
@@ -603,6 +720,7 @@ export const lesson: Lesson = {
       '<strong>Q-learning</strong> does not know the rules of the world. After every move it has one sample: <code>(s, a, r, s′)</code>. It builds a <strong>target</strong> from the Bellman idea: <code>target = r + γ · max Q(s′)</code> (just <code>r</code> if the game ended).',
       'It then moves <code>Q(s, a)</code> part of the way toward the target: <code>Q ← Q + α · (target − Q)</code>. <code>α</code> (alpha, the learning rate) says how far: α = 0.5 means halfway.',
       'Two updates, from an all-zero table: first 14 → goal, then 13 → 14. The good news from the goal flows one cell back each time it is used.',
+      'Q-learning is <strong>off-policy</strong>: its target uses <code>max Q(s′)</code>, the best next action, even when the agent will actually explore. <strong>SARSA</strong> is the <strong>on-policy</strong> twin: its target uses <code>Q(s′, a′)</code> for the action it really takes next, so it learns the value of the exploring agent and tends to keep further from pits. Both are <strong>model-free</strong>: they never learn the rules of <code>step</code>; a <strong>model-based</strong> method learns or is given those rules and plans with them.',
     ],
     example: { title: 'Two updates, α = 0.5, γ = 0.9', steps: [
       'Q(14, →): r = +10, game over → target = 10. Q = 0 + 0.5 × (10 − 0) = <strong>5</strong>.',
@@ -692,6 +810,7 @@ export const lesson: Lesson = {
       'Our table has 64 numbers. An Atari screen or a Go board has so many states that no table could hold them, and most states are never seen twice. <strong>Deep RL</strong> replaces the table with a <strong>neural network</strong> that takes the state and outputs numbers, so similar states get similar answers.',
       '<strong>DQN</strong> (Deep Q-Network, DeepMind 2015) is Q-learning with a network: input the screen pixels, output one Q-value per button, train toward the same target <code>r + γ · max Q(s′)</code>. It learned to play dozens of Atari games from pixels.',
       '<strong>Policy gradient</strong> methods skip Q: the network outputs the <em>probability</em> of each action and is nudged to make actions that led to high return more likely. <strong>PPO</strong> is the most used one; it also tunes LLMs. These need PyTorch, which is not installed here, so this step is the idea only.',
+      'Plain Q-learning with a network is unstable, so DQN adds two tricks. <strong>Experience replay</strong>: store past <code>(s, a, r, s′)</code> samples in a buffer and train on random batches, so steps in a row do not all push the same way. A <strong>target network</strong>: an older copy of the network computes the target and is updated only every few thousand steps, so the target does not move with every update. <strong>Actor-critic</strong> methods (PPO is one) combine both ideas: an actor outputs the policy and a critic estimates value to judge each action.',
     ],
     example: { title: 'Table vs network', steps: [
       'Q-table: look up row s → 4 numbers. Needs one row per state.',
@@ -755,6 +874,7 @@ export const lesson: Lesson = {
     body: [
       'A pre-trained LLM predicts likely text, not necessarily helpful text. <strong>RLHF</strong> (reinforcement learning from human feedback) tunes it with RL. The policy is the LLM, the action is its answer, and the reward comes from a <strong>reward model</strong>.',
       'How the reward model is made: for one prompt the LLM writes two answers, and a person picks the better one. Many thousands of such <strong>preference pairs</strong> train a model that gives a higher score to answers people prefer. Then PPO nudges the LLM toward high-scoring answers, a little at a time.',
+      'Newer recipes skip the separate RL loop. <strong>DPO</strong> (direct preference optimization, 2023) trains the LLM straight on the preference pairs with a simple classification-style loss, so there is no reward model to train and no PPO to tune. Many open models are tuned this way today; the ideas of policy, reward and preference are the same.',
       'The same loop of state, action, reward shows up across AI (table below). Whenever the right answer is not known but you can <em>score</em> an outcome, RL is an option.',
     ],
     example: { title: 'One round of RLHF', steps: [
@@ -801,6 +921,44 @@ export const lesson: Lesson = {
         ['recommendations', 'feed ranker', 'user + history', 'which item to show', 'click, watch time'],
         ['LLM alignment', 'the LLM', 'chat so far', 'the answer', 'reward model score'],
       ], rowTone: (i) => (i === 4 ? 'keep' : i === 0 ? 'a' : '') }),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about reinforcement learning',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'For AI engineering jobs the most asked are 5 (explore vs exploit), 7 (the Q-learning update) and 10 (RLHF and DPO). Be ready to write the update rule on a whiteboard and work one number through it.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Do not mix up reward and return: the reward is one step’s number, the return is the discounted sum of all of them. And do not call RL “learning from labels”; it learns from scores of its own actions.' },
+    view: () => row(col(...RL_QA.slice(0, 5)), col(...RL_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise before you look at the output. The answers were printed by running the solutions (part 12 of the code panel); they run on their own.',
+      'Exercise 4 is the one to remember: with γ = 0 every move looks the same (−1), so the agent bumps into the wall forever. With γ = 0.9 it finds the 6-move route and V(start) = 1.81, the same number Bellman gave in step 7.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Work it out by hand or write the code yourself.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing (γ, α, ε, a reward) and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Write SARSA: in the update, use Q[s2, a2] for the action you really take next instead of Q[s2].max(). Train both on the grid and count how often each falls into a pit during training.' },
+    lines: span(code, '# 12. practice', 'P5 decaying eps'),
+    view: () => row(
+      col(...RL_PRACTICE),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 3 || i === 6 ? 'drop' : i === 4 || i === 7 || i === 10 ? 'keep' : '') })),
     ),
   },
   ],
