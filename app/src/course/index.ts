@@ -1,0 +1,92 @@
+import type { ActorSpec } from '../engine';
+import { lesson as calculus } from './lessons/calculus';
+import { lesson as dataStructuresAlgorithms } from './lessons/data-structures-algorithms';
+import { lesson as gitGithub } from './lessons/git-github';
+import { lesson as linuxCommandLine } from './lessons/linux-command-line';
+import { lesson as objectOrientedProgramming } from './lessons/object-oriented-programming';
+import { lesson as discreteMathematics } from './lessons/discrete-mathematics';
+import { lesson as linearAlgebra } from './lessons/linear-algebra';
+import { lesson as optimization } from './lessons/optimization';
+import { lesson as probabilityStatistics } from './lessons/probability-statistics';
+import { lesson as python } from './lessons/python';
+import { lesson as sql } from './lessons/sql';
+import { lesson as numpy } from './lessons/numpy';
+import { lesson as pandas } from './lessons/pandas';
+import { lesson as matplotlib } from './lessons/matplotlib';
+import { lesson as scikitLearn } from './lessons/scikit-learn';
+import { lesson as jupyterNotebook } from './lessons/jupyter-notebook';
+import { lesson as pythonApis } from './lessons/python-apis';
+import { lesson as dataCollection } from './lessons/data-collection';
+import { lesson as dataCleaning } from './lessons/data-cleaning';
+import { lesson as dataPreprocessing } from './lessons/data-preprocessing';
+import { lesson as etlEltPipelines } from './lessons/etl-elt-pipelines';
+import { lesson as dataWarehousing } from './lessons/data-warehousing';
+import { lesson as featureEngineering } from './lessons/feature-engineering';
+import { lesson as supervisedLearning } from './lessons/supervised-learning';
+import { lesson as unsupervisedLearning } from './lessons/unsupervised-learning';
+import { lesson as reinforcementLearning } from './lessons/reinforcement-learning';
+import { lesson as regressionClassification } from './lessons/regression-classification';
+import { lesson as clustering } from './lessons/clustering';
+import { lesson as modelEvaluation } from './lessons/model-evaluation';
+import { lesson as hyperparameterTuning } from './lessons/hyperparameter-tuning';
+import { roadmap } from './roadmap';
+import type { Lesson, LessonRef, Section } from './types';
+
+export { roadmap };
+export type { Fact, Lesson, LessonRef, Section, Step } from './types';
+
+/** Lessons that have been written. Everything else shows a placeholder. */
+const written: Lesson[] = [linearAlgebra, calculus, probabilityStatistics, optimization, discreteMathematics, python, sql, dataStructuresAlgorithms, objectOrientedProgramming, gitGithub, linuxCommandLine, numpy, pandas, matplotlib, scikitLearn, jupyterNotebook, pythonApis, dataCollection, dataCleaning, dataPreprocessing, etlEltPipelines, dataWarehousing, featureEngineering, supervisedLearning, unsupervisedLearning, reinforcementLearning, regressionClassification, clustering, modelEvaluation, hyperparameterTuning];
+const byId = new Map(written.map((l) => [l.id, l]));
+
+export interface Located {
+  section: Section;
+  ref: LessonRef;
+  /** 0-based position inside the section. */
+  index: number;
+  /** 0-based position in the whole course. */
+  order: number;
+}
+
+const flat: Located[] = [];
+for (const section of roadmap) {
+  section.lessons.forEach((ref, index) => flat.push({ section, ref, index, order: flat.length }));
+}
+
+export const allLessons = flat;
+export const totalLessons = flat.length;
+
+export function locate(id: string): Located | undefined {
+  return flat.find((l) => l.ref.id === id);
+}
+
+export function isWritten(id: string): boolean {
+  return byId.has(id);
+}
+
+export function getLesson(id: string): Lesson {
+  const found = byId.get(id);
+  if (found) return found;
+  const at = locate(id);
+  return placeholder(id, at?.ref.title ?? id, at?.section.title ?? '');
+}
+
+/** A one-step lesson for topics that are not written yet. */
+function placeholder(id: string, title: string, section: string): Lesson {
+  const actors: Record<string, ActorSpec> = {};
+  [0, 1, 2].forEach((i) => {
+    actors[`b${i}`] = { shape: 'block', x: i * 30, y: 0, w: 24, d: 24, h: 14 + i * 12, tone: 'ghost', delay: i * 120 };
+  });
+  actors.t = { shape: 'tag', x: 72, y: 12, z: 38, text: title, side: 'top', tone: 'ink', delay: 400 };
+  return {
+    id,
+    steps: [{
+      label: 'Coming soon',
+      kind: 'Planned',
+      title: `${title} is on the way`,
+      body: [`This lesson is part of <strong>${section}</strong> and has not been written yet.`, 'Pick a lesson marked with a dot in the sidebar to see a finished one.'],
+      facts: [],
+      scene: () => ({ actors }),
+    }],
+  };
+}

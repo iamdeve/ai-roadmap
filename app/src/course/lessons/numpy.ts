@@ -1,0 +1,770 @@
+// 03 · NumPy: array vs list, dtype, shape and reshape, axis, indexing and
+// slicing, boolean masks, broadcasting, vectorization, random with a seed,
+// and two AI finishes: embedding similarity and softmax over a batch.
+//
+// Drawn as flat 2D diagrams: an array is a row of boxes with its indexes, a
+// 2D array is a grid with row and column numbers, broadcasting is drawn cell
+// by cell. Every output below was printed by NumPy 1.25.2 on Python 3.11
+// (run, not typed). The timing step is one run on an Intel Core i7 Mac.
+
+import { span } from '../lines';
+import type { Lesson } from '../types';
+import { arrow, bar, callout, cells, code as codeBox, col, output, row, table, type Tone } from '../views';
+
+// ---------------------------------------------------------------- code panel
+const code = `import numpy as np
+
+# array vs list
+nums = [1, 2, 3]
+nums * 2                   # [1, 2, 3, 1, 2, 3]
+a = np.array([1, 2, 3])
+a * 2                      # array([2, 4, 6])
+
+# dtype: one type for every entry
+a.dtype                    # int64
+w = np.array([0.1, 0.2, 0.3])
+w32 = w.astype(np.float32) # 4 bytes each, not 8
+
+# shape, ndim, reshape
+x = np.arange(12)          # shape (12,)
+X = x.reshape(3, 4)        # 3 rows, 4 columns
+x.reshape(-1, 6)           # -1: work it out → (2, 6)
+
+# axis: the direction you squash
+X = np.array([[1, 0, 3, 2],
+              [4, 2, 0, 1],
+              [0, 5, 1, 2]])
+X.sum(axis=0)              # per column: [5 7 4 5]
+X.sum(axis=1)              # per row: [6 7 8]
+
+# indexing and slicing
+X[2, 1]                    # row 2, column 1 → 5
+X[:, 1]                    # column 1 → [0 2 5]
+X[0:2, 1:3]                # rows 0-1, columns 1-2
+
+# boolean masks: keep what passes
+probs = np.array([0.92, 0.41, 0.77, 0.15, 0.68])
+mask = probs > 0.5
+probs[mask]                # [0.92 0.77 0.68]
+
+# broadcasting: shapes stretch to fit
+col = np.array([[0], [10], [20]])   # (3, 1)
+row = np.array([1, 2, 3])           # (3,)
+col + row                           # (3, 3) grid
+X - X.mean(axis=0)                  # centre columns
+
+# vectorize: no Python loop
+big = np.arange(1_000_000)
+(big * big).sum()          # ~24x faster than a loop
+
+# random numbers, with a seed
+rng = np.random.default_rng(42)
+rng.random(3)              # same 3 numbers every run
+idx = rng.permutation(6)   # shuffled row order
+
+# embeddings → similarity matrix
+E = np.array([[0.9, 0.4, 0.1],   # cat
+              [0.8, 0.5, 0.2],   # kitten
+              [0.1, 0.2, 0.9],   # car
+              [0.2, 0.1, 0.8]])  # truck
+n = np.linalg.norm(E, axis=1, keepdims=True)
+U = E / n                  # every row has length 1
+S = U @ U.T                # (4, 4): every pair
+
+# softmax over a batch
+logits = np.array([[2.0, 1.0, 0.1],
+                   [0.5, 0.5, 3.0]])
+z = logits - logits.max(axis=1, keepdims=True)
+p = np.exp(z) / np.exp(z).sum(axis=1, keepdims=True)`;
+
+// ---------------------------------------------------------------- snippets + real outputs
+const PY_ARR = `nums = [1, 2, 3]
+print(nums * 2)
+a = np.array([1, 2, 3])
+print(a * 2)
+print(np.array([1, 2.5, 3]))
+print(np.array([1, "two", 3]))
+print(type(a), a.size)`;
+const OUT_ARR = `[1, 2, 3, 1, 2, 3]
+[2 4 6]
+[1.  2.5 3. ]
+['1' 'two' '3']
+<class 'numpy.ndarray'> 3`;
+
+const PY_DTYPE = `a = np.array([1, 2, 3])
+print(a.dtype)
+w = np.array([0.1, 0.2, 0.3])
+print(w.dtype, w.itemsize)
+w32 = w.astype(np.float32)
+print(w32.dtype, w32.itemsize)
+print(np.float64(1/3), np.float32(1/3))
+E = np.zeros((1_000_000, 768),
+             dtype=np.float32)
+print(E.nbytes / 1e9, "GB")`;
+const OUT_DTYPE = `int64
+float64 8
+float32 4
+0.3333333333333333 0.33333334
+3.072 GB`;
+
+const PY_SHAPE = `x = np.arange(12)
+print(x, x.shape, x.ndim)
+X = x.reshape(3, 4)
+print(X)
+print(X.shape, X.ndim, X.size)
+print(x.reshape(-1, 6).shape)
+print(x.reshape(2, 2, -1).shape)`;
+const OUT_SHAPE = `[ 0  1  2  3  4  5  6  7  8  9 10 11] (12,) 1
+[[ 0  1  2  3]
+ [ 4  5  6  7]
+ [ 8  9 10 11]]
+(3, 4) 2 12
+(2, 6)
+(2, 2, 3)`;
+
+const PY_AXIS = `X = np.array([[1, 0, 3, 2],
+              [4, 2, 0, 1],
+              [0, 5, 1, 2]])
+print(X.sum())
+print(X.sum(axis=0))
+print(X.sum(axis=1))
+print(X.mean(axis=0))
+print(X.max(axis=1))`;
+const OUT_AXIS = `21
+[5 7 4 5]
+[6 7 8]
+[1.66666667 2.33333333 1.33333333 1.66666667]
+[3 4 5]`;
+
+const PY_INDEX = `print(X[2, 1])
+print(X[0])
+print(X[:, 1])
+print(X[0:2, 1:3])
+print(X[-1, -1])`;
+const OUT_INDEX = `5
+[1 0 3 2]
+[0 2 5]
+[[0 3]
+ [2 0]]
+2`;
+
+const PY_MASK = `probs = np.array([0.92, 0.41, 0.77, 0.15, 0.68])
+mask = probs > 0.5
+print(mask)
+print(probs[mask])
+print(mask.sum())
+labels = np.array(["pos", "neg", "pos", "neg", "pos"])
+print(labels[probs < 0.5])
+probs[probs < 0.5] = 0
+print(probs)`;
+const OUT_MASK = `[ True False  True False  True]
+[0.92 0.77 0.68]
+3
+['neg' 'neg']
+[0.92 0.   0.77 0.   0.68]`;
+
+const PY_BCAST = `col = np.array([[0], [10], [20]])   # (3, 1)
+row = np.array([1, 2, 3])           # (3,)
+grid = col + row
+print(grid)
+print(grid.shape)
+print((X - X.mean(axis=0)).round(2))`;
+const OUT_BCAST = `[[ 1  2  3]
+ [11 12 13]
+ [21 22 23]]
+(3, 3)
+[[-0.67 -2.33  1.67  0.33]
+ [ 2.33 -0.33 -1.33 -0.67]
+ [-1.67  2.67 -0.33  0.33]]`;
+
+const PY_TIME = `import time
+n = 1_000_000
+xs = list(range(n))
+big = np.arange(n)
+
+t = time.perf_counter()
+total = 0
+for x in xs:
+    total += x * x
+t_loop = time.perf_counter() - t
+
+t = time.perf_counter()
+total_np = (big * big).sum()
+t_np = time.perf_counter() - t
+
+print(total, total_np)
+print(f"loop:  {t_loop*1000:.1f} ms")
+print(f"numpy: {t_np*1000:.1f} ms")
+print(f"{t_loop / t_np:.0f}x faster")`;
+const OUT_TIME = `333332833333500000 333332833333500000
+loop:  170.7 ms
+numpy: 7.1 ms
+24x faster`;
+
+const PY_RAND = `rng = np.random.default_rng(42)
+print(rng.random(3))
+rng = np.random.default_rng(42)
+print(rng.random(3))
+print(rng.integers(1, 7, size=5))
+W = rng.normal(0, 0.1, size=(2, 3))
+print(W.round(3))
+idx = rng.permutation(6)
+print(idx, idx[:4], idx[4:])`;
+const OUT_RAND = `[0.77395605 0.43887844 0.85859792]
+[0.77395605 0.43887844 0.85859792]
+[1 5 2 1 4]
+[[ 0.013 -0.032 -0.002]
+ [-0.085  0.088  0.078]]
+[0 3 4 2 1 5] [0 3 4 2] [1 5]`;
+
+const PY_SIM = `n = np.linalg.norm(E, axis=1, keepdims=True)
+print(n.shape, n.ravel().round(3))
+U = E / n
+print(np.linalg.norm(U, axis=1).round(3))
+S = U @ U.T
+print(S.shape)
+print(S.round(2))
+np.fill_diagonal(S, -1)    # skip "itself"
+print(S.argmax(axis=1))`;
+const OUT_SIM = `(4, 1) [0.99  0.964 0.927 0.831]
+[1. 1. 1. 1.]
+(4, 4)
+[[1.   0.98 0.28 0.36]
+ [0.98 1.   0.4  0.46]
+ [0.28 0.4  1.   0.99]
+ [0.36 0.46 0.99 1.  ]]
+[1 0 3 2]`;
+
+const PY_SOFT = `logits = np.array([[2.0, 1.0, 0.1],
+                   [0.5, 0.5, 3.0]])
+z = logits - logits.max(axis=1, keepdims=True)
+e = np.exp(z)
+p = e / e.sum(axis=1, keepdims=True)
+print(z)
+print(p.round(3))
+print(p.sum(axis=1))
+print(p.argmax(axis=1))`;
+const OUT_SOFT = `[[ 0.  -1.  -1.9]
+ [-2.5 -2.5  0. ]]
+[[0.659 0.242 0.099]
+ [0.071 0.071 0.859]]
+[1. 1.]
+[0 2]`;
+
+// ---------------------------------------------------------------- data
+const X = [[1, 0, 3, 2], [4, 2, 0, 1], [0, 5, 1, 2]];
+const colSums = X[0].map((_, j) => X.reduce((s, r) => s + r[j], 0)); // [5, 7, 4, 5]
+const rowSums = X.map((r) => r.reduce((s, v) => s + v, 0)); // [6, 7, 8]
+const COLS4 = ['col 0', 'col 1', 'col 2', 'col 3'];
+const rowName = (i: number) => `row ${i}`;
+const probs = [0.92, 0.41, 0.77, 0.15, 0.68];
+const labels = ['pos', 'neg', 'pos', 'neg', 'pos'];
+const bcCol = [0, 10, 20];
+const bcRow = [1, 2, 3];
+const WORDS = ['cat', 'kitten', 'car', 'truck'];
+const E = [[0.9, 0.4, 0.1], [0.8, 0.5, 0.2], [0.1, 0.2, 0.9], [0.2, 0.1, 0.8]];
+/** U = E / row length, as NumPy printed it with .round(2). */
+const U = [[0.91, 0.4, 0.1], [0.83, 0.52, 0.21], [0.11, 0.22, 0.97], [0.24, 0.12, 0.96]];
+/** S = U @ U.T, as NumPy printed it with .round(2). */
+const S = [[1, 0.98, 0.28, 0.36], [0.98, 1, 0.4, 0.46], [0.28, 0.4, 1, 0.99], [0.36, 0.46, 0.99, 1]];
+const BEST = [1, 0, 3, 2];
+const CLASSES = ['cat', 'dog', 'bird'];
+const LOGITS = [[2.0, 1.0, 0.1], [0.5, 0.5, 3.0]];
+/** z, exp(z) and p for each example, from the real run (rounded to 3). */
+const Z = [['0.0', '−1.0', '−1.9'], ['−2.5', '−2.5', '0.0']];
+const EXP = [['1.0', '0.368', '0.15'], ['0.082', '0.082', '1.0']];
+const EXP_SUM = ['1.517', '1.164'];
+const P = [['0.659', '0.242', '0.099'], ['0.071', '0.071', '0.859']];
+const f2 = (v: number) => (Number.isInteger(v) ? `${v}.` : String(v));
+const simTone = (v: number, i: number, j: number): Tone => (i === j ? '' : v >= 0.9 ? 'keep' : '');
+
+// ---------------------------------------------------------------- lesson
+export const lesson: Lesson = {
+  id: '03-numpy',
+  code,
+  factsTitle: 'Arrays and shapes',
+  factsFoot: 'Check .shape first: most NumPy bugs are a shape you did not expect.',
+  steps: [
+  {
+    label: 'Array vs list',
+    title: 'An array is not a Python list',
+    kind: 'Concept',
+    body: [
+      'A Python <strong>list</strong> can hold anything: numbers, text, other lists, all mixed. A NumPy <strong>array</strong> (<code>np.array</code>) holds numbers of <strong>one type</strong>, packed side by side in memory, and its size is fixed when it is made.',
+      'That strictness buys speed and maths. <code>nums * 2</code> on a list <em>repeats</em> the list. <code>a * 2</code> on an array <em>doubles every number</em>, with no loop.',
+      'Mix types and NumPy picks one type that fits them all: <code>[1, 2.5, 3]</code> becomes all decimals, and adding one word turns every entry into text. <code>a.size</code> is how many entries the array holds.',
+    ],
+    example: { title: 'Same numbers, two containers', steps: [
+      'List: <code>[1, 2, 3] * 2</code> → <strong>[1, 2, 3, 1, 2, 3]</strong>: six items, the list written twice.',
+      'Array: <code>np.array([1, 2, 3]) * 2</code> → <strong>[2 4 6]</strong>: each entry times 2.',
+      '<code>np.array([1, 2.5, 3])</code> → <code>[1.  2.5 3. ]</code>: 1 and 3 became 1.0 and 3.0 so all three share one type.',
+      'NumPy prints arrays with spaces and no commas; that is how you tell them apart from lists in output.',
+    ] },
+    note: { title: 'In AI', text: 'Every AI library takes arrays, not lists: pandas columns, scikit-learn inputs, images, embeddings. PyTorch tensors are the same idea and convert to and from NumPy arrays.' },
+    plain: [
+      { term: 'NumPy (np)', means: 'The Python library for fast number arrays; it is imported as np by habit.', everyday: 'A calculator that works on a whole column of a spreadsheet at once.', ai: 'pandas, scikit-learn and PyTorch are all built on it or copy its style.' },
+      { term: 'array (ndarray)', means: 'A block of numbers that all share one type and sit side by side in memory; its size is fixed.', everyday: 'An egg box: every slot is the same size and holds one egg, no shoes.', ai: 'A batch of images, a table of features and an embedding are all arrays.' },
+      { term: 'element-wise', means: 'An operation applied to every entry on its own: a * 2 doubles each number.', everyday: 'Adding 10% to every price on the shelf, one sticker each.', ai: 'Activation functions like ReLU are applied element-wise to a layer’s output.' },
+      { term: 'size', means: 'How many entries an array holds in total.', everyday: 'An egg box of 2 rows × 6 holds 12 eggs.', ai: 'A layer’s weight count is the size of its weight array.' },
+    ],
+    lines: span(code, '# array vs list', 'a * 2'),
+    facts: [
+      { label: 'list * 2', value: '[1, 2, 3, 1, 2, 3]', hint: 'repeats' },
+      { label: 'array * 2', value: '[2 4 6]', hint: 'every entry', hot: true },
+      { label: 'Types inside', value: 'one' },
+      { label: 'a.size', value: '3' },
+    ],
+    view: () => row(
+      col(
+        cells({ title: 'nums', sub: 'Python list · any types', items: [1, "'two'", 3.5, '[4]'], tone: (i) => (i === 0 ? '' : 'a'),
+          caption: 'Each box can hold a different kind of thing.' }),
+        cells({ title: 'a', sub: 'NumPy array · int64 · fixed size', items: [1, 2, 3], tone: () => 'b' }),
+        arrow('a * 2', true),
+        cells({ title: 'a * 2', sub: 'every entry doubled', items: [2, 4, 6], tone: () => 'keep' }),
+      ),
+      col(
+        codeBox(PY_ARR, 'python', 'array.py'),
+        output(OUT_ARR, { title: 'Output', tone: (i) => (i === 0 ? 'a' : i === 1 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'dtype',
+    title: 'dtype: the one type every entry shares',
+    kind: 'Concept',
+    body: [
+      'Every array has a <strong>dtype</strong> (data type): the kind of number in every slot. Whole numbers default to <code>int64</code>, decimals to <code>float64</code>. The number at the end is the size in <strong>bits</strong>; divide by 8 for <strong>bytes</strong>, which <code>.itemsize</code> shows.',
+      '<code>float32</code> uses half the memory of <code>float64</code> but keeps only about 7 correct digits instead of about 16: <code>1/3</code> prints as <code>0.33333334</code>. For model weights and embeddings that is plenty, so AI code uses <code>float32</code> (or even 16-bit types on GPUs).',
+      '<code>.astype(np.float32)</code> makes a converted copy. Check the dtype when numbers come out strange: text-typed or integer arrays are a common surprise.',
+    ],
+    example: { title: 'Memory for 1 million embeddings', steps: [
+      'Each embedding has 768 numbers → 1,000,000 × 768 = 768,000,000 numbers.',
+      'float32: 4 bytes each → 3,072,000,000 bytes = <strong>3.072 GB</strong> (NumPy prints exactly this).',
+      'float64: 8 bytes each → twice as much, 6.144 GB.',
+      'Same search quality for most uses, half the RAM: that is why float32 wins.',
+    ] },
+    note: { title: 'In AI', text: 'Models are trained in float32 or 16-bit types and often run in 8-bit or 4-bit (“quantised”) to fit on smaller GPUs. The dtype decides how much memory a model needs.' },
+    plain: [
+      { term: 'dtype', means: 'The type shared by every entry of an array, like int64 or float32.', everyday: 'A box of only AA batteries: you know the size of every slot.', ai: 'Model weights are usually float32; labels and token ids are ints.' },
+      { term: 'bit / byte', means: 'A bit is one 0-or-1; a byte is 8 bits. int64 uses 64 bits = 8 bytes per number.', everyday: 'A byte is like one letter on a page; 8 bytes is a short word.', ai: 'Model size in GB = number of weights × bytes per weight.' },
+      { term: 'int64 / float64 / float32', means: 'int = whole numbers; float = numbers with decimals. 64 or 32 is the size in bits.', everyday: 'float64 is a ruler with 16 digits of detail; float32 has 7.', ai: 'float32 halves memory with almost no loss, so it is the AI default.' },
+      { term: 'astype', means: 'Makes a copy of the array with a new dtype.', everyday: 'Pouring the same juice into smaller bottles.', ai: 'Converting data to float32 before it goes into a model.' },
+    ],
+    lines: span(code, '# dtype', 'w32 = w.astype'),
+    facts: [
+      { label: 'a.dtype', value: 'int64' },
+      { label: 'float64', value: '8 bytes' },
+      { label: 'float32', value: '4 bytes', hint: 'AI default', hot: true },
+      { label: '1M × 768 float32', value: '3.072 GB' },
+    ],
+    view: () => row(
+      col(
+        table({ title: 'common dtypes', cols: ['dtype', 'bytes', 'holds', 'typical use'], wave: true,
+          rows: [
+            ['bool', 1, 'True / False', 'masks'],
+            ['int64', 8, 'whole numbers', 'ids, counts, labels'],
+            ['float64', 8, '≈ 16 digits', 'NumPy default'],
+            ['float32', 4, '≈ 7 digits', 'weights, embeddings'],
+            ['float16', 2, '≈ 3 digits', 'big models on GPU'],
+          ],
+          rowTone: (i) => (i === 3 ? 'keep' : '') }),
+        callout('1,000,000 × 768 numbers × <strong>4 bytes</strong> = 3.072 GB · with 8 bytes: 6.144 GB', 'keep'),
+      ),
+      col(
+        codeBox(PY_DTYPE, 'python', 'dtype.py'),
+        output(OUT_DTYPE, { title: 'Output', tone: (i) => (i === 2 || i === 4 ? 'keep' : i === 3 ? 'a' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Shape',
+    title: 'shape, ndim and reshape',
+    kind: 'Concept',
+    body: [
+      '<code>np.arange(12)</code> makes the numbers 0 to 11 in one line. Its <strong>shape</strong> is <code>(12,)</code> and its <strong>ndim</strong> (number of dimensions, or <strong>axes</strong>) is 1.',
+      '<code>reshape(3, 4)</code> lays the same 12 numbers out as 3 rows of 4, filling row by row. Nothing is copied or changed, only the way the numbers are read. The new shape must hold exactly the same count: 3 × 4 = 12.',
+      'Write <code>-1</code> for one size and NumPy works it out: <code>reshape(-1, 6)</code> means “rows of 6, as many rows as needed” → 12 / 6 = 2 rows.',
+    ],
+    example: { steps: [
+      '<code>x.shape</code> → (12,): one axis, 12 numbers.',
+      '<code>x.reshape(3, 4)</code> → row 0 is 0–3, row 1 is 4–7, row 2 is 8–11.',
+      '<code>reshape(-1, 6)</code>: 12 / 6 = 2 → shape <strong>(2, 6)</strong>.',
+      '<code>reshape(2, 2, -1)</code>: 12 / (2 × 2) = 3 → shape <strong>(2, 2, 3)</strong>, a 3D array.',
+      '<code>reshape(5, -1)</code> would fail: 12 does not split into 5 equal rows.',
+    ] },
+    note: { title: 'In AI', text: 'A batch of 32 colour images of 28×28 pixels has shape (32, 28, 28, 3). Flattening each image for a simple model is X.reshape(32, -1) → (32, 2352).' },
+    plain: [
+      { term: 'shape', means: 'The size along each axis, rows first: (3, 4) is 3 rows of 4.', everyday: 'A chocolate bar of 3 rows × 4 squares.', ai: 'Model layers check input shapes; a wrong shape is the most common error.' },
+      { term: 'ndim / axis', means: 'An axis is one direction you can count along; ndim is how many there are.', everyday: 'A list has 1 axis, a spreadsheet 2, a stack of spreadsheets 3.', ai: 'Images are 3D (height, width, colour); a batch of them is 4D.' },
+      { term: 'reshape and -1', means: 'reshape reads the same numbers in a new layout; -1 means “work this size out for me”.', everyday: '12 eggs as 3 × 4 or 2 × 6: same eggs, different box.', ai: 'X.reshape(len(X), -1) flattens every image into one row.' },
+      { term: 'np.arange(n)', means: 'Makes the whole numbers 0, 1, …, n − 1 as an array.', everyday: 'Numbering 12 seats from 0 to 11.', ai: 'Used for positions of tokens and for row indexes.' },
+    ],
+    lines: span(code, '# shape, ndim', 'x.reshape(-1, 6)'),
+    facts: [
+      { label: 'x.shape', value: '(12,)', hint: 'ndim 1' },
+      { label: 'X.shape', value: '(3, 4)', hint: 'ndim 2', hot: true },
+      { label: 'reshape(-1, 6)', value: '(2, 6)' },
+      { label: 'Rule', value: 'same size: 12' },
+    ],
+    view: () => col(
+      row(cells({ title: 'x = np.arange(12)', sub: 'shape (12,) · ndim 1', items: Array.from({ length: 12 }, (_, i) => i), small: true,
+        tone: (i) => (i < 4 ? 'a' : i < 8 ? 'b' : 'keep'), gapAfter: [3, 7] })),
+      row(
+        table({ title: 'x.reshape(3, 4)', sub: 'shape (3, 4) · ndim 2', cols: COLS4, lead: rowName, wave: true,
+          rows: [0, 1, 2].map((i) => [0, 1, 2, 3].map((j) => i * 4 + j)),
+          rowTone: (i) => (i === 0 ? 'a' : i === 1 ? 'b' : 'keep') }),
+        table({ title: 'x.reshape(-1, 6)', sub: 'shape (2, 6)', cols: ['0', '1', '2', '3', '4', '5'], lead: rowName, wave: true,
+          rows: [0, 1].map((i) => [0, 1, 2, 3, 4, 5].map((j) => i * 6 + j)),
+          cellTone: (i, j) => { const v = i * 6 + j; return v < 4 ? 'a' : v < 8 ? 'b' : 'keep'; } }),
+        callout('Same 12 numbers, same order<br>(colours): only the layout changes.'),
+      ),
+      row(
+        codeBox(PY_SHAPE, 'python', 'shape.py'),
+        output(OUT_SHAPE, { title: 'Output', tone: (i) => (i === 4 ? 'hot' : i === 5 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Axis',
+    title: 'axis: which way you squash',
+    kind: 'Concept',
+    body: [
+      'Take a small dataset <code>X</code>: 3 rows (examples) and 4 columns (features). <code>X.sum()</code> adds all 12 numbers. Pass an <strong>axis</strong> and NumPy adds along one direction only.',
+      '<code>axis=0</code> runs <strong>down</strong> the rows: it squashes the rows away and leaves <strong>one number per column</strong> (the green row under the grid, marked axis=0 ↓). <code>axis=1</code> runs <strong>across</strong> the columns and leaves <strong>one number per row</strong> (the green column on the right, marked axis=1 →).',
+      'Easy rule: the axis you name is the one that <em>disappears</em>. Shape (3, 4) with axis=0 → (4,); with axis=1 → (3,). <code>mean</code>, <code>max</code>, <code>min</code> and <code>argmax</code> take an axis the same way.',
+    ],
+    example: { steps: [
+      'axis=0, column 1: 0 + 2 + 5 = <strong>7</strong>. All columns: [5 7 4 5].',
+      'axis=1, row 2: 0 + 5 + 1 + 2 = <strong>8</strong>. All rows: [6 7 8].',
+      'Both give the same grand total: 5 + 7 + 4 + 5 = 6 + 7 + 8 = 21 = <code>X.sum()</code>.',
+      '<code>X.mean(axis=0)</code>: column 0 is (1 + 4 + 0) / 3 = 1.67, the average of feature 0.',
+    ] },
+    note: { title: 'In AI', text: 'X.mean(axis=0) is the average of each feature over all examples, the first step of scaling data. In a batch of model scores, argmax(axis=1) picks the best class for each example.' },
+    plain: [
+      { term: 'axis=0', means: 'Work down the rows; one result per column.', everyday: 'A teacher averaging each test over all pupils.', ai: 'The mean of each feature over the whole dataset.' },
+      { term: 'axis=1', means: 'Work across the columns; one result per row.', everyday: 'Adding up each pupil’s marks into one total.', ai: 'One score or one predicted class per example in a batch.' },
+      { term: 'sum / mean / max', means: 'Squash many numbers into one: total, average, largest.', everyday: 'Marks 1, 4, 0: sum 5, mean 1.67, max 4.', ai: 'Losses are a mean over a batch; pooling takes a max or mean.' },
+    ],
+    lines: span(code, '# axis', 'X.sum(axis=1)'),
+    facts: [
+      { label: 'X.shape', value: '(3, 4)' },
+      { label: 'sum(axis=0)', value: '[5 7 4 5]', hint: 'per column', hot: true },
+      { label: 'sum(axis=1)', value: '[6 7 8]', hint: 'per row' },
+      { label: 'sum()', value: '21' },
+    ],
+    view: () => row(
+      col(
+        table({ title: 'X', sub: '3 examples × 4 features', cols: COLS4, lead: (i) => (i < 3 ? rowName(i) : 'axis=0 ↓'), wave: true,
+          rows: [...X, colSums], gapAfter: [2],
+          rowTone: (i) => (i === 3 ? 'keep' : ''),
+          cellTone: (i, j) => (j === 1 && i < 3 ? 'hot' : ''),
+          check: { head: 'axis=1 →', cell: (i) => (i < 3 ? String(rowSums[i]) : '21'), tone: (i) => (i < 3 ? 'keep' : '') } }),
+        callout('Blue: column 1 squashed down → <strong>7</strong>. Right column: each row squashed across.'),
+      ),
+      col(
+        codeBox(PY_AXIS, 'python', 'axis.py'),
+        output(OUT_AXIS, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : i === 2 ? 'a' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Indexing',
+    title: 'Indexing and slicing a 2D array',
+    kind: 'Step',
+    body: [
+      'One number: <code>X[row, column]</code>, both counted from 0. <code>X[2, 1]</code> is row 2, column 1 → 5. Negative numbers count from the end: <code>X[-1, -1]</code> is the bottom-right corner.',
+      'A whole row: <code>X[0]</code>. A whole column: <code>X[:, 1]</code>, where <code>:</code> alone means “every row”.',
+      'A <strong>slice</strong> <code>start:stop</code> takes a range and stops <em>before</em> <code>stop</code>. <code>X[0:2, 1:3]</code> is rows 0–1 and columns 1–2: a 2 × 2 block. A slice is a <strong>view</strong> of the same memory, so changing it changes <code>X</code> too; use <code>.copy()</code> when you need a separate one.',
+    ],
+    example: { steps: [
+      '<code>X[2, 1]</code>: go to row 2 → [0, 5, 1, 2], take column 1 → <strong>5</strong>.',
+      '<code>X[:, 1]</code>: column 1 of rows 0, 1, 2 → <strong>[0 2 5]</strong>.',
+      '<code>X[0:2, 1:3]</code>: rows 0 and 1 (not 2), columns 1 and 2 (not 3) → <strong>[[0 3] [2 0]]</strong>.',
+    ] },
+    note: { title: 'In AI', text: 'X[:, j] takes one feature from every example; X[:32] takes the first batch of 32 rows; images are cropped with slices like img[10:50, 20:60].' },
+    plain: [
+      { term: 'X[i, j]', means: 'The entry at row i, column j, both counted from 0.', everyday: 'A cinema ticket: row 2, seat 1.', ai: 'Reading one feature of one example.' },
+      { term: 'colon : and slice start:stop', means: 'start:stop takes positions start up to stop − 1; a lone : means all of them.', everyday: '“Seats 1 to 2 in rows 0 to 1”: the stop seat is not included.', ai: 'X[:32] is the first batch; X[:, 1:3] keeps two feature columns.' },
+      { term: 'view vs copy', means: 'A slice shares memory with the original (a view); .copy() makes a separate array.', everyday: 'A window into the same room vs a photo of it.', ai: 'Editing a slice of your data by mistake changes the original data too.' },
+    ],
+    lines: span(code, '# indexing and slicing', 'X[0:2, 1:3]'),
+    facts: [
+      { label: 'X[2, 1]', value: '5', hot: true },
+      { label: 'X[0]', value: '[1 0 3 2]' },
+      { label: 'X[:, 1]', value: '[0 2 5]' },
+      { label: 'X[0:2, 1:3]', value: '2 × 2 block' },
+    ],
+    view: () => col(
+      row(
+        table({ title: 'X[2, 1] and X[0]', cols: COLS4, lead: rowName, rows: X,
+          cellTone: (i, j) => (i === 2 && j === 1 ? 'a' : i === 0 ? 'hot' : '') }),
+        table({ title: 'X[:, 1]', cols: COLS4, lead: rowName, rows: X,
+          cellTone: (_, j) => (j === 1 ? 'keep' : '') }),
+        table({ title: 'X[0:2, 1:3]', cols: COLS4, lead: rowName, rows: X,
+          cellTone: (i, j) => (i < 2 && j >= 1 && j < 3 ? 'b' : '') }),
+      ),
+      row(
+        codeBox(PY_INDEX, 'python', 'index.py'),
+        arrow('run'),
+        output(OUT_INDEX, { title: 'Output', tone: (i) => (i === 0 ? 'a' : i === 1 ? 'hot' : i === 2 ? 'keep' : i === 3 || i === 4 ? 'b' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Masks',
+    title: 'Boolean masks: filter without a loop',
+    kind: 'Step',
+    body: [
+      'A comparison on an array runs on <strong>every entry</strong> and gives an array of <code>True</code> / <code>False</code>: a <strong>boolean mask</strong>. <code>probs > 0.5</code> marks which predictions are confident.',
+      'Put the mask inside square brackets and only the <code>True</code> places are kept: <code>probs[mask]</code>. The mask works on any array of the same length, so <code>labels[probs &lt; 0.5]</code> picks the labels of the weak predictions.',
+      'Because <code>True</code> counts as 1, <code>mask.sum()</code> counts the passes. A mask can also be assigned to: <code>probs[probs &lt; 0.5] = 0</code> sets every weak score to 0 in one line. Combine tests with <code>&amp;</code> (and) and <code>|</code> (or), each test in brackets.',
+    ],
+    example: { steps: [
+      '0.92 > 0.5 → True, 0.41 → False, 0.77 → True, 0.15 → False, 0.68 → True.',
+      'Keep the True places → <strong>[0.92 0.77 0.68]</strong>.',
+      'Count: True + False + True + False + True = <strong>3</strong>.',
+      'Labels where the score is below 0.5 (index 1 and 3) → [\'neg\' \'neg\'].',
+    ] },
+    note: { title: 'In AI', text: 'Masks remove bad rows (NaN, too short, low confidence), pick one class out of a dataset, and in transformers an attention mask hides padding tokens.' },
+    plain: [
+      { term: 'boolean mask', means: 'An array of True / False, one per entry, that says which ones to keep.', everyday: 'A stencil: paint only goes through the holes.', ai: 'Attention masks tell a transformer which tokens to ignore.' },
+      { term: 'X[mask]', means: 'Indexing with a mask keeps the entries where the mask is True.', everyday: 'Only guests with a ticket go through the door.', ai: 'Keeping only the confident predictions or the rows of one class.' },
+      { term: '& and |', means: '& means both tests must be True; | means at least one. Put each test in ( ).', everyday: '(age ≥ 18) & (has ticket).', ai: '(probs > 0.5) & (labels == "pos") finds the correct confident ones.' },
+    ],
+    lines: span(code, '# boolean masks', 'probs[mask]'),
+    facts: [
+      { label: 'Entries', value: '5' },
+      { label: 'mask.sum()', value: '3', hot: true },
+      { label: 'Kept', value: '[0.92 0.77 0.68]' },
+    ],
+    view: () => row(
+      col(
+        table({ title: 'probs and labels', cols: ['probs', 'labels'], lead: (i) => `[${i}]`, wave: true,
+          rows: probs.map((p, i) => [p, labels[i]]),
+          rowTone: (i) => (probs[i] > 0.5 ? 'keep' : 'drop'),
+          check: { head: 'mask = probs > 0.5', cell: (i) => (probs[i] > 0.5 ? `${probs[i]} > 0.5 → True` : `${probs[i]} > 0.5 → False`), tone: (i) => (probs[i] > 0.5 ? 'keep' : 'drop') } }),
+        arrow('probs[mask]', true),
+        row(cells({ title: 'probs[mask]', sub: '3 kept', items: probs.filter((p) => p > 0.5), tone: () => 'keep' })),
+      ),
+      col(
+        codeBox(PY_MASK, 'python', 'mask.py'),
+        output(OUT_MASK, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : i === 3 ? 'drop' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Broadcasting',
+    title: 'Broadcasting: shapes stretch to fit',
+    kind: 'Concept',
+    body: [
+      'Arrays of different shapes can still be added. NumPy <strong>broadcasts</strong>: it lines the shapes up from the right, and wherever one side has size 1 it repeats that side to match the other. No copies are made; it just reuses the same numbers.',
+      'Here a column of shape (3, 1) plus a row of shape (3,) gives a full (3, 3) grid. Each cell is <em>that row’s column value</em> + <em>that column’s row value</em>, as the grid shows cell by cell.',
+      'The everyday use: <code>X - X.mean(axis=0)</code>. The mean has shape (4,), one per column, and is subtracted from <strong>every row</strong> of <code>X</code> (3, 4). Every feature is now centred on 0.',
+    ],
+    example: { title: 'The shape rule, from the right', steps: [
+      'col (3, 1) and row (3,): put them right-aligned → (3, 1) and (1, 3).',
+      'Last sizes: 1 and 3 → stretch the 1 to 3. First sizes: 3 and 1 → stretch to 3. Result <strong>(3, 3)</strong>.',
+      'Cell [2, 1] = 20 + 2 = <strong>22</strong>.',
+      '(3, 4) and (3,): last sizes 4 and 3, neither is 1 → error: “operands could not be broadcast together with shapes (3,4) (3,)”.',
+    ] },
+    note: { title: 'Watch out', text: 'Running X + np.array([1, 2, 3]) really raises: ValueError: operands could not be broadcast together with shapes (3,4) (3,). Read the two shapes in the message, then fix one with reshape or keepdims.' },
+    plain: [
+      { term: 'broadcasting', means: 'NumPy repeats a size-1 side of an array so two different shapes can be combined.', everyday: 'One price list applied to every shop’s order, without writing it out per shop.', ai: 'Adding a bias vector to every row of a batch: W @ x + b for 32 examples at once.' },
+      { term: 'shape (3, 1) vs (3,)', means: '(3, 1) is 3 rows of 1 (a column); (3,) is a flat list of 3 that acts like one row.', everyday: 'A stack of 3 plates vs 3 plates side by side.', ai: 'Many shape bugs are a (n,) where a (n, 1) was meant.' },
+      { term: 'centring (X − mean)', means: 'Subtracting each column’s mean so every feature averages 0.', everyday: 'Saying “3 above average” instead of the raw mark.', ai: 'Standard scaling before training: (X − mean) / std, all by broadcasting.' },
+    ],
+    lines: span(code, '# broadcasting', 'X - X.mean(axis=0)'),
+    facts: [
+      { label: 'col', value: '(3, 1)' },
+      { label: 'row', value: '(3,)' },
+      { label: 'col + row', value: '(3, 3)', hot: true },
+      { label: '(3, 4) + (3,)', value: 'error' },
+    ],
+    view: () => col(
+      row(
+        table({ title: 'col', sub: '(3, 1)', cols: ['0'], lead: rowName, rows: bcCol.map((v) => [v]), colTone: () => 'a' }),
+        arrow('+'),
+        table({ title: 'row', sub: '(3,)', cols: ['0', '1', '2'], rows: [bcRow], colTone: () => 'b' }),
+        arrow('stretch both'),
+        table({ title: 'col + row', sub: '(3, 3), cell by cell', cols: bcRow.map((r, j) => `col ${j}: +${r}`), lead: rowName, wave: true,
+          rows: bcCol.map((c) => bcRow.map((r) => `${c} + ${r} = ${c + r}`)),
+          cellTone: (i, j) => (i === 2 && j === 1 ? 'keep' : '') }),
+      ),
+      row(
+        codeBox(PY_BCAST, 'python', 'broadcast.py'),
+        output(OUT_BCAST, { title: 'Output', tone: (i) => (i < 3 ? 'keep' : i > 3 ? 'a' : '') }),
+        table({ title: 'shape rule', sub: 'right-aligned', cols: ['axis 0', 'axis 1'], lead: (i) => ['col', 'row', 'result'][i],
+          rows: [[3, 1], ['(1)', 3], [3, 3]], rowTone: (i) => (i === 2 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Vectorize',
+    title: 'Vectorization: let NumPy do the loop',
+    kind: 'Step',
+    body: [
+      'A Python <code>for</code> loop handles one number at a time, and each step checks types and builds a new Python object. NumPy runs the whole loop in compiled C code over packed numbers of one dtype. Writing maths on whole arrays instead of loops is called <strong>vectorization</strong>.',
+      'The test: add up the squares of 0 to 999,999. Both ways give the same answer, <code>333332833333500000</code>. On this Mac (Intel Core i7, one run) the loop took <strong>170.7 ms</strong> and NumPy <strong>7.1 ms</strong>: 24 times faster. Your numbers will differ, but the gap stays large.',
+    ],
+    example: { steps: [
+      'Loop: 1,000,000 rounds of “take x, multiply, add to total”, all in Python.',
+      'NumPy: <code>big * big</code> squares all 1,000,000 numbers in C, then <code>.sum()</code> adds them in C.',
+      '170.7 / 7.1 ≈ <strong>24×</strong>.',
+      'A model doing this for billions of numbers per step would be unusable with Python loops.',
+    ] },
+    note: { title: 'In AI', text: 'Rule of thumb: if you write a for loop over the numbers in an array, there is almost always a vectorised one-liner. GPUs push the same idea further, running thousands of numbers in parallel.' },
+    plain: [
+      { term: 'vectorization', means: 'Writing maths on whole arrays so NumPy runs the loop in fast compiled code.', everyday: 'Stamping a whole sheet of labels at once instead of writing each one by hand.', ai: 'Every layer of a neural network is vectorised maths over a batch.' },
+      { term: 'time.perf_counter()', means: 'A precise stopwatch in seconds; subtract two readings to time code.', everyday: 'Pressing start and stop on a stopwatch.', ai: 'Timing a data step to find the slow part of a training pipeline.' },
+      { term: 'ms (millisecond)', means: 'One thousandth of a second.', everyday: 'A blink takes about 100 to 150 ms.', ai: 'Model response times (latency) are measured in ms.' },
+    ],
+    lines: span(code, '# vectorize', '(big * big).sum()'),
+    facts: [
+      { label: 'Numbers', value: '1,000,000' },
+      { label: 'Python loop', value: '170.7 ms' },
+      { label: 'NumPy', value: '7.1 ms', hot: true },
+      { label: 'Speed-up', value: '24×', hint: 'one run, this Mac' },
+    ],
+    view: () => row(
+      col(
+        table({ title: 'sum of squares, 1,000,000 numbers', sub: 'one run · Intel Core i7 Mac', cols: ['way', 'time'], wave: true,
+          rows: [['Python for loop', '170.7 ms'], ['NumPy (big * big).sum()', '7.1 ms']],
+          rowTone: (i) => (i === 1 ? 'keep' : ''),
+          check: { head: '', cell: (i) => (i === 0 ? bar(1, '', 'null') : bar(7.1 / 170.7, '', 'keep')) } }),
+        callout('Same answer both ways. NumPy was <strong>24×</strong> faster.', 'keep'),
+        output(OUT_TIME, { title: 'Output', tone: (i) => (i === 2 || i === 3 ? 'keep' : i === 1 ? 'drop' : '') }),
+      ),
+      codeBox(PY_TIME, 'python', 'speed.py'),
+    ),
+  },
+  {
+    label: 'Random',
+    title: 'Random numbers, with a seed',
+    kind: 'Step',
+    body: [
+      '<code>np.random.default_rng(42)</code> makes a <strong>random generator</strong>. The number 42 is the <strong>seed</strong>: it fixes where the random sequence starts. The same seed gives the same numbers every run, on any computer, so experiments can be repeated.',
+      'The generator has a method for each kind of randomness: <code>random(3)</code> gives 3 numbers between 0 and 1, <code>integers(1, 7)</code> rolls dice (7 is not included), <code>normal(0, 0.1, size)</code> draws from a bell curve around 0, and <code>permutation(6)</code> shuffles 0–5.',
+    ],
+    example: { steps: [
+      'Seed 42, <code>random(3)</code> → [0.774 0.439 0.859]. Make a new generator with seed 42 → the very same 3 numbers.',
+      'Each call moves the sequence on: the next call gives new numbers, but the same ones every time you run the script.',
+      '<code>permutation(6)</code> → [0 3 4 2 1 5]. The first 4 are training rows, the last 2 test rows: a repeatable split.',
+    ] },
+    note: { title: 'In AI', text: 'Models start from small random weights (like W above), data is shuffled before each epoch, and the train/test split is random. Fixing the seed makes a run repeatable, so a change in results means your change, not luck.' },
+    plain: [
+      { term: 'random generator (rng)', means: 'An object that produces a sequence of random-looking numbers.', everyday: 'A machine that deals cards from a shuffled deck.', ai: 'Used for initial weights, shuffling, dropout and data splits.' },
+      { term: 'seed', means: 'A starting number for the generator; same seed → same sequence.', everyday: 'Shuffling a deck the exact same way each time from the same start.', ai: 'Setting the seed makes a training run repeatable for others.' },
+      { term: 'normal(mean, std)', means: 'Random numbers on a bell curve: most near the mean, few far away; std sets the spread.', everyday: 'Adult heights: most near average, very few far off.', ai: 'Weights usually start as small normal values around 0.' },
+      { term: 'permutation', means: 'A random reordering of 0 … n − 1, each number exactly once.', everyday: 'Drawing names from a hat until it is empty.', ai: 'Shuffled indexes split rows into train and test sets.' },
+    ],
+    lines: span(code, '# random numbers', 'idx = rng.permutation'),
+    facts: [
+      { label: 'Seed', value: '42' },
+      { label: 'random(3)', value: '0.774 0.439 0.859', hint: 'both runs', hot: true },
+      { label: 'Train rows', value: '0 3 4 2' },
+      { label: 'Test rows', value: '1 5' },
+    ],
+    view: () => row(
+      col(
+        table({ title: 'rng.random(3), seed 42', cols: ['[0]', '[1]', '[2]'], lead: (i) => `run ${i + 1}`, wave: true,
+          rows: [[0.77395605, 0.43887844, 0.85859792], [0.77395605, 0.43887844, 0.85859792]], rowTone: () => 'keep',
+          caption: 'Two generators, same seed: the same numbers.' }),
+        cells({ title: 'idx = rng.permutation(6)', sub: 'train | test', items: [0, 3, 4, 2, 1, 5], gapAfter: [3],
+          tone: (i) => (i < 4 ? 'b' : 'a'), caption: 'Blue: idx[:4], the training rows. Amber: idx[4:], the test rows.' }),
+      ),
+      col(
+        codeBox(PY_RAND, 'python', 'random.py'),
+        output(OUT_RAND, { title: 'Output', tone: (i) => (i < 2 ? 'keep' : i === 5 ? 'b' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Similarity',
+    title: 'AI finish 1: a similarity matrix for a batch',
+    kind: 'Why it matters',
+    body: [
+      'Here everything comes together. <code>E</code> holds 4 toy word <strong>embeddings</strong>, one per row, shape (4, 3). Real ones have hundreds of numbers per row; the code is the same.',
+      '<strong>Normalise</strong> each row: <code>np.linalg.norm(E, axis=1, keepdims=True)</code> gives each row’s length with shape (4, 1), and <code>E / n</code> broadcasts it across each row. Now every row has length 1.',
+      'Then <code>S = U @ U.T</code> takes the dot product of every row with every row: a (4, 4) grid of <strong>cosine similarities</strong>. Cat–kitten 0.98 and car–truck 0.99 are high; cat–car is 0.28.',
+    ],
+    example: { steps: [
+      'Row “cat” = [0.9, 0.4, 0.1]: length √(0.81 + 0.16 + 0.01) = √0.98 ≈ <strong>0.99</strong>.',
+      'Divide: [0.9, 0.4, 0.1] / 0.99 ≈ [0.91, 0.4, 0.1].',
+      'S[0, 1] = U[cat] · U[kitten] ≈ 0.91·0.83 + 0.4·0.52 + 0.1·0.21 ≈ <strong>0.98</strong>.',
+      'Set the diagonal (each word with itself) to −1, then <code>argmax(axis=1)</code> → [1 0 3 2]: cat → kitten, kitten → cat, car → truck, truck → car.',
+    ] },
+    note: { title: 'In AI', text: 'This is semantic search in a few lines: embed documents, normalise once, and one matrix product scores a whole batch of queries against all documents.' },
+    plain: [
+      { term: 'np.linalg.norm(…, axis=1)', means: 'The length of each row: square, add, square-root, one result per row.', everyday: 'Measuring each arrow in a bundle separately.', ai: 'Normalising embeddings before comparing them.' },
+      { term: 'keepdims=True', means: 'Keeps the squashed axis as size 1, so the result is (4, 1), not (4,), and broadcasts along rows.', everyday: 'Writing each row’s total in a column beside it, not in a separate list.', ai: 'Needed for row-wise normalising and softmax, or the shapes do not line up.' },
+      { term: 'U.T (transpose)', means: 'The array flipped so rows become columns: (4, 3) → (3, 4).', everyday: 'Turning a class list on its side so names run across the top.', ai: 'Q @ K.T in attention scores every word against every other word.' },
+      { term: 'similarity matrix', means: 'A grid where cell [i, j] says how alike items i and j are.', everyday: 'A distance chart between cities in a road atlas.', ai: 'Finds duplicates, nearest neighbours and search results in one step.' },
+    ],
+    lines: span(code, '# embeddings', 'S = U @ U.T'),
+    facts: [
+      { label: 'E.shape', value: '(4, 3)' },
+      { label: 'n.shape', value: '(4, 1)', hint: 'keepdims' },
+      { label: 'S.shape', value: '(4, 4)', hot: true },
+      { label: 'Best matches', value: '[1 0 3 2]' },
+    ],
+    view: () => col(
+      row(
+        table({ title: 'E', sub: '(4, 3)', cols: ['d0', 'd1', 'd2'], lead: (i) => WORDS[i], rows: E, wave: true }),
+        arrow('÷ row length'),
+        table({ title: 'U', sub: 'rows length 1', cols: ['d0', 'd1', 'd2'], lead: (i) => WORDS[i], rows: U.map((r) => r.map(f2)), wave: true }),
+        arrow('U @ U.T'),
+        table({ title: 'S', sub: '(4, 4) cosine', cols: WORDS, lead: (i) => WORDS[i], wave: true,
+          rows: S.map((r) => r.map(f2)),
+          cellTone: (i, j) => simTone(S[i][j], i, j) || (i === j ? 'b' : '') }),
+      ),
+      row(
+        codeBox(PY_SIM, 'python', 'similar.py'),
+        output(OUT_SIM, { title: 'Output', tone: (i) => (i >= 3 && i <= 6 ? 'keep' : i === 7 ? 'hot' : '') }),
+      ),
+      callout(`Nearest word: ${WORDS.map((w, i) => `${w} → <strong>${WORDS[BEST[i]]}</strong>`).join(' · ')}`, 'keep'),
+    ),
+  },
+  {
+    label: 'Softmax',
+    title: 'AI finish 2: softmax over a batch',
+    kind: 'Why it matters',
+    body: [
+      'A classifier outputs raw scores called <strong>logits</strong>, one per class. <strong>Softmax</strong> turns each row into probabilities: all positive, adding up to 1. Here a batch of 2 examples scores 3 classes (cat, dog, bird), shape (2, 3).',
+      'Three vectorised steps, each along <code>axis=1</code> with <code>keepdims=True</code> so it broadcasts across its own row: subtract the row’s largest score (this keeps <code>exp</code> from overflowing and does not change the answer), take <code>exp</code>, divide by the row’s sum.',
+      'Example 0 → 66% cat. Example 1 → 86% bird. <code>p.sum(axis=1)</code> is <code>[1. 1.]</code> and <code>argmax(axis=1)</code> gives the predicted classes, [0 2].',
+    ],
+    example: { title: 'Example 0, logits [2.0, 1.0, 0.1]', steps: [
+      'Max is 2.0 → z = [0.0, −1.0, −1.9].',
+      'exp(z) = [1.0, 0.368, 0.15]; their sum is 1.517.',
+      'Divide: 1.0 / 1.517 ≈ <strong>0.659</strong>, 0.368 / 1.517 ≈ 0.242, 0.15 / 1.517 ≈ 0.099.',
+      'Check: 0.659 + 0.242 + 0.099 = 1.0.',
+    ] },
+    note: { title: 'In AI', text: 'Every classifier and every LLM ends with this: an LLM’s logits have one column per token in its vocabulary (tens of thousands), and softmax picks the probabilities for the next token. PyTorch has it as torch.softmax (not installed here, so not run).' },
+    plain: [
+      { term: 'logits', means: 'Raw scores a model gives each class, before they are turned into probabilities.', everyday: 'Judges’ raw points before they become percentages.', ai: 'The last layer of a classifier or LLM outputs logits.' },
+      { term: 'softmax', means: 'exp of each score divided by the sum of the exps: positive numbers that add to 1.', everyday: 'Turning vote counts into vote shares.', ai: 'Gives class probabilities and next-token probabilities.' },
+      { term: 'exp(x) = eˣ', means: 'e (about 2.718) raised to the power x; always positive, grows fast.', everyday: 'exp(0) = 1, exp(−1) ≈ 0.368, exp(1) ≈ 2.718.', ai: 'Makes bigger logits win by a lot, but keeps every class above 0.' },
+      { term: 'argmax', means: 'The index of the largest value (along an axis).', everyday: 'Which runner finished first, not their time.', ai: 'Turns probabilities into the predicted class.' },
+    ],
+    lines: span(code, '# softmax', 'p = np.exp(z)'),
+    facts: [
+      { label: 'logits.shape', value: '(2, 3)' },
+      { label: 'Example 0', value: 'cat 0.659', hot: true },
+      { label: 'Example 1', value: 'bird 0.859' },
+      { label: 'Row sums', value: '[1. 1.]' },
+    ],
+    view: () => col(
+      row(...[0, 1].map((k) => table({ title: `example ${k}`, sub: `logits[${k}]`, cols: ['logit', 'z = − max', 'e = exp(z)', 'p = e / sum'], wave: true,
+        lead: (i) => (i < 3 ? CLASSES[i] : 'sum'),
+        rows: [...CLASSES.map((_, i) => [LOGITS[k][i].toFixed(1), Z[k][i], EXP[k][i], P[k][i]]), ['', '', EXP_SUM[k], '1.0']],
+        gapAfter: [2],
+        rowTone: (i) => (i < 3 && P[k][i] === P[k].reduce((a, b) => (Number(b) > Number(a) ? b : a)) ? 'keep' : ''),
+        colTone: (j) => (j === 3 ? 'hot' : '') }))),
+      row(
+        codeBox(PY_SOFT, 'python', 'softmax.py'),
+        output(OUT_SOFT, { title: 'Output', tone: (i) => (i === 2 || i === 3 ? 'hot' : i === 5 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  ],
+};

@@ -1,0 +1,160 @@
+AI ENGINEERING ROADMAP 
+│
+├── 01. MATHEMATICS & FOUNDATIONS
+│   ├── Linear Algebra
+│   ├── Calculus
+│   ├── Probability & Statistics
+│   ├── Optimization
+│   └── Discrete Mathematics
+│
+├── 02. PROGRAMMING FUNDAMENTALS
+│   ├── Python
+│   ├── SQL
+│   ├── Data Structures & Algorithms
+│   ├── Object-Oriented Programming
+│   ├── Git & GitHub
+│   └── Linux & Command Line
+│
+├── 03. PYTHON FOR AI
+│   ├── NumPy
+│   ├── Pandas
+│   ├── Matplotlib
+│   ├── Scikit-learn
+│   ├── Jupyter Notebook
+│   └── Python APIs
+│
+├── 04. DATA ENGINEERING
+│   ├── Data Collection
+│   ├── Data Cleaning
+│   ├── Data Preprocessing
+│   ├── ETL & ELT Pipelines
+│   ├── Data Warehousing
+│   └── Feature Engineering
+│
+├── 05. MACHINE LEARNING
+│   ├── Supervised Learning
+│   ├── Unsupervised Learning
+│   ├── Reinforcement Learning
+│   ├── Regression & Classification
+│   ├── Clustering
+│   ├── Model Evaluation
+│   └── Hyperparameter Tuning
+│
+├── 06. DEEP LEARNING
+│   ├── Neural Networks
+│   ├── CNNs
+│   ├── RNNs & LSTMs
+│   ├── Transformers
+│   ├── PyTorch
+│   ├── TensorFlow
+│   └── GPU Computing
+│
+├── 07. NATURAL LANGUAGE PROCESSING
+│   ├── Tokenization
+│   ├── Word Embeddings
+│   ├── Attention Mechanisms
+│   ├── Transformer Architecture
+│   ├── Text Classification
+│   ├── Named Entity Recognition
+│   └── Semantic Search
+│
+├── 08. LARGE LANGUAGE MODELS
+│   ├── LLM Fundamentals
+│   ├── GPT Architecture
+│   ├── Open-Source LLMs
+│   ├── Prompt Engineering
+│   ├── Context Windows
+│   ├── Tokenization
+│   ├── Fine-Tuning
+│   └── Model Quantization
+│
+├── 09. GENERATIVE AI
+│   ├── Text Generation
+│   ├── Image Generation
+│   ├── Audio Generation
+│   ├── Video Generation
+│   ├── Diffusion Models
+│   ├── Multimodal AI
+│   └── Vision-Language Models
+│
+├── 10. RAG SYSTEMS
+│   ├── Document Processing
+│   ├── Embeddings
+│   ├── Vector Databases
+│   ├── Chunking Strategies
+│   ├── Retrieval Strategies
+│   ├── Reranking
+│   ├── Hybrid Search
+│   └── RAG Evaluation
+│
+├── 11. AI AGENTS
+│   ├── Agent Architecture
+│   ├── Tool Calling
+│   ├── Function Calling
+│   ├── Agent Memory
+│   ├── Planning & Reasoning
+│   ├── Multi-Agent Systems
+│   ├── MCP
+│   └── Agent Orchestration
+│
+├── 12. AI FRAMEWORKS & LIBRARIES
+│   ├── LangChain
+│   ├── LangGraph
+│   ├── LlamaIndex
+│   ├── Hugging Face
+│   ├── Transformers
+│   ├── vLLM
+│   └── Ollama
+│
+├── 13. VECTOR DATABASES & STORAGE
+│   ├── Pinecone
+│   ├── Weaviate
+│   ├── Milvus
+│   ├── Chroma
+│   ├── Qdrant
+│   └── PostgreSQL + pgvector
+│
+├── 14. AI BACKEND & API DEVELOPMENT
+│   ├── FastAPI
+│   ├── Flask
+│   ├── REST APIs
+│   ├── WebSockets
+│   ├── Authentication
+│   ├── Background Jobs
+│   └── Streaming Responses
+│
+├── 15. MLOps & LLMOps
+│   ├── Experiment Tracking
+│   ├── Model Versioning
+│   ├── MLflow
+│   ├── DVC
+│   ├── Model Monitoring
+│   ├── CI/CD Pipelines
+│   ├── Model Evaluation
+│   └── Observability
+│
+├── 16. AI INFRASTRUCTURE & DEPLOYMENT
+│   ├── Docker
+│   ├── Kubernetes
+│   ├── Cloud Computing
+│   ├── GPU Infrastructure
+│   ├── Model Serving
+│   ├── Distributed Training
+│   ├── Ray
+│   └── AWS / Azure / GCP
+│
+├── 17. AI SECURITY & GOVERNANCE
+│   ├── Prompt Injection Defense
+│   ├── Data Privacy
+│   ├── Model Security
+│   ├── AI Red Teaming
+│   ├── Guardrails
+│   ├── Responsible AI
+│   └── AI Governance
+│
+└── 18. REAL-WORLD AI PROJECTS
+    ├── AI Chatbot
+    ├── RAG Knowledge Assistant
+    ├── AI Coding Assistant
+    ├── Recommendation Engine
+    ├── AI Research Agent

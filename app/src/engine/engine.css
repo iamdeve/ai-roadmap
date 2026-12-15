@@ -1,0 +1,100 @@
+/* Engine look. Every colour comes from a tone: a group of CSS variables
+   that an actor picks with its `tone` prop (base, accent, teal, amber,
+   rose, ink, ghost). Dark mode only swaps the variables. */
+
+:root {
+  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --stage-bg: #f8f9fc;
+  --grid: rgba(64, 84, 140, 0.09);
+  --grid-dot: rgba(64, 84, 140, 0.22);
+  --shadow: rgba(24, 33, 66, 0.22);
+  --text-strong: #1d2642;
+  --text-soft: #5b6685;
+}
+
+:root[data-theme='dark'] {
+  --stage-bg: #121620;
+  --grid: rgba(150, 170, 230, 0.07);
+  --grid-dot: rgba(150, 170, 230, 0.18);
+  --shadow: rgba(0, 0, 0, 0.55);
+  --text-strong: #e8ebf5;
+  --text-soft: #9aa4c2;
+}
+
+/* ---------------------------------------------------------- tones */
+.tone-base   { --top: #ffffff; --left: #e4e9f4; --right: #ccd4e7; --edge: #2b3555; --txt: #2b3555; --on: #2b3555; --arrow: #55618a; }
+.tone-accent { --top: #d4d6ff; --left: #8e95f8; --right: #6970e6; --edge: #262b78; --txt: #ffffff; --on: #ffffff; --arrow: #5b62e6; }
+.tone-teal   { --top: #c4f3ea; --left: #4fd0b9; --right: #24ae97; --edge: #0d4e44; --txt: #06372f; --on: #ffffff; --arrow: #17a08a; }
+.tone-amber  { --top: #ffe8b8; --left: #f8c467; --right: #e7a13a; --edge: #6a420c; --txt: #4a2d05; --on: #3a2304; --arrow: #d48c1f; }
+.tone-rose   { --top: #ffd6de; --left: #f58ea3; --right: #df6680; --edge: #6e1d30; --txt: #ffffff; --on: #ffffff; --arrow: #d9546f; }
+.tone-ink    { --top: #46527a; --left: #2b3555; --right: #1f2742; --edge: #141a2e; --txt: #ffffff; --on: #ffffff; --arrow: #2b3555; }
+.tone-ghost  { --top: rgba(255,255,255,.35); --left: rgba(200,210,235,.25); --right: rgba(170,182,215,.25); --edge: #8792b4; --txt: #6b7697; --on: #2b3555; --arrow: #8792b4; }
+
+[data-theme='dark'] .tone-base  { --top: #333b55; --left: #262d43; --right: #1d2335; --edge: #8a96bd; --txt: #dfe4f3; --on: #10131c; --arrow: #8a96bd; }
+[data-theme='dark'] .tone-ink   { --top: #e9ecf6; --left: #c9cfe2; --right: #aab2cc; --edge: #0d1018; --txt: #10131c; --on: #10131c; --arrow: #c9cfe2; }
+[data-theme='dark'] .tone-ghost { --top: rgba(80,92,130,.25); --left: rgba(60,70,100,.2); --right: rgba(50,58,85,.2); --edge: #5d6890; --txt: #8f9abd; --arrow: #5d6890; }
+[data-theme='dark'] :is(.tone-accent, .tone-teal, .tone-amber, .tone-rose) { --edge: #0d1018; }
+
+/* ---------------------------------------------------------- stage */
+.stage { display: block; width: 100%; height: 100%; overflow: hidden; user-select: none; }
+.stage-floor { pointer-events: none; }
+.stage .grid-line { fill: none; stroke: var(--grid); stroke-width: 1; }
+.stage .grid-dot { fill: var(--grid-dot); }
+.stage .shadow { fill: var(--shadow); stroke: none; pointer-events: none; }
+.stage .p-dot { fill: rgba(0, 0, 0, 0.2); }
+
+.actor :is(.f-top, .f-left, .f-right, .f-side, .f-ball) {
+  stroke: var(--edge); stroke-width: 1.3; stroke-linejoin: round;
+}
+.actor .f-top { fill: var(--top); }
+.actor .f-left, .actor .f-side, .actor .f-ball { fill: var(--left); }
+.actor .f-right { fill: var(--right); }
+.actor .f-pat { stroke: none; opacity: 0.9; pointer-events: none; }
+.actor :is(.f-shine, .f-gloss) { stroke: none; pointer-events: none; }
+.actor .f-band { fill: none; stroke: var(--edge); stroke-width: 1.1; opacity: 0.5; }
+.actor .f-line { fill: none; stroke: var(--edge); stroke-width: 2.4; stroke-linecap: round; opacity: 0.3; }
+
+.actor .lbl {
+  fill: var(--txt); font: 650 11px var(--font); text-anchor: middle; dominant-baseline: central;
+  pointer-events: none;
+}
+.actor .lbl-ball { font-size: 10px; }
+.actor .lbl-screen { font-size: 12px; }
+.actor .lbl-on-top { fill: var(--ttxt, var(--edge)); }
+.tone-ink { --ttxt: #ffffff; }
+[data-theme='dark'] .tone-base { --ttxt: #e8ebf5; }
+[data-theme='dark'] .tone-ink { --ttxt: #10131c; }
+
+.actor .a-line { fill: none; stroke: var(--arrow); stroke-width: 1.8; stroke-linecap: round; }
+.actor .a-dash { stroke-dasharray: 4 5; }
+.actor .a-head { fill: var(--arrow); stroke: var(--arrow); stroke-width: 1; stroke-linejoin: round; }
+
+/* Callout tags use the tone's strong colour as the pill. */
+.shape-tag { --pill: var(--right); }
+.shape-tag.tone-base { --pill: #ffffff; }
+[data-theme='dark'] .shape-tag.tone-base { --pill: #2a3147; }
+.actor .t-lead { stroke: var(--pill); stroke-width: 1.6; fill: none; }
+.shape-tag.tone-base .t-lead { stroke: var(--edge); }
+.actor .t-dot { fill: var(--pill); stroke: var(--stage-bg); stroke-width: 1.5; }
+.shape-tag.tone-base .t-dot { fill: var(--edge); }
+.actor .t-pill { fill: var(--pill); stroke: var(--edge); stroke-width: 1; stroke-opacity: 0.35; }
+.actor .t-text {
+  fill: var(--on); font: 600 12px var(--font); text-anchor: middle; dominant-baseline: central;
+}
+
+.actor .x-text { fill: var(--text-strong); font-family: var(--font); dominant-baseline: central; }
+.shape-text.tone-soft .x-text { fill: var(--text-soft); }
+
+.actor .g-fill { fill: var(--left); opacity: 0.18; }
+.actor .g-ring { fill: none; stroke: var(--right); stroke-width: 2; stroke-dasharray: 6 5; animation: st-ring 1.8s linear infinite; }
+@keyframes st-ring { to { stroke-dashoffset: -22; } }
+
+/* ---------------------------------------------------------- flows */
+.stage .bead { fill: var(--right); stroke: var(--stage-bg); stroke-width: 1.2; }
+.stage .flow-path { fill: none; stroke: var(--right); stroke-width: 1.6; stroke-dasharray: 0.5 6; stroke-linecap: round; opacity: 0.8; }
+.stage .bead-pop { fill: none; stroke: var(--right); stroke-width: 1.6; animation: st-pop 0.5s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes st-pop { from { opacity: 0.9; transform: scale(0.6); } to { opacity: 0; transform: scale(2.2); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .actor .g-ring { animation: none; }
+}
