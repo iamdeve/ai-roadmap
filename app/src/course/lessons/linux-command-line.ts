@@ -1,6 +1,7 @@
 // 02 · Linux & the command line: the shell, folders and paths, files,
 // reading and searching logs, pipes, redirection, permissions, processes,
-// environment variables, and working on a remote GPU server.
+// environment variables, working on a remote GPU server, shell scripts and
+// exit codes, curl, then ten interview questions and five practice exercises.
 //
 // Drawn as flat 2D diagrams: the folder tree, `ls -l` columns, rwx bits,
 // a pipeline with the data shrinking, stdout/stderr arrows, local ↔ server.
@@ -9,6 +10,8 @@
 // a long folder path is cut to "…", and in step 9 a `sleep 1` and bash's
 // "Terminated" notice are left out. macOS tools differ a little from Linux
 // ones (the @ in ls -l, spacing in wc / uniq, rsync wording); notes say so.
+// The scripts, curl and practice terminals were run with bash 5.2 on Linux;
+// the curl server was a local python3 -m http.server.
 
 import type { Lesson } from '../types';
 import { callout, code as codeBox, col, graph, output, row, table, cells } from '../views';
@@ -222,6 +225,71 @@ exit`;
 
 // ---------------------------------------------------------------- code panel
 /** The commands of a transcript (the lines that start with "$ "). */
+// scripts, curl and the practice: bash 5.2 on Linux
+const SCRIPT = `#!/usr/bin/env bash
+set -euo pipefail                  # stop at the first error
+for lr in 0.1 0.01 0.001; do
+  echo "training with lr=$lr"
+  echo "lr=$lr loss=$(python3 -c "print(round(1 + $lr * 3, 2))")" >> runs.log
+done
+echo "done: $(wc -l < runs.log) runs"`;
+const T12 = `$ chmod +x run_lrs.sh
+$ ./run_lrs.sh
+training with lr=0.1
+training with lr=0.01
+training with lr=0.001
+done: 3 runs
+$ cat runs.log
+lr=0.1 loss=1.3
+lr=0.01 loss=1.03
+lr=0.001 loss=1.0
+$ grep -q dog notes.txt; echo $?
+1
+$ grep -q cat notes.txt && echo found
+found
+$ ls missing.txt 2>/dev/null || echo 'no file, using defaults'
+no file, using defaults`;
+const T13 = `$ curl -s localhost:8765/health.json
+{"status": "ok", "model": "tiny"}
+$ curl -s -o /dev/null -w '%{http_code}\\n' localhost:8765/health.json
+200
+$ curl -s -o /dev/null -w '%{http_code}\\n' localhost:8765/missing
+404
+$ curl -s localhost:8765/health.json | python3 -m json.tool
+{
+    "status": "ok",
+    "model": "tiny"
+}`;
+const TP = `# P1: the most common errors in a log
+$ grep ERROR app.log | awk '{print $4}' | sort | uniq -c | sort -rn
+      3 Timeout
+      2 RateLimit
+      1 KeyError
+# P2: model files over 1 MB, and their total size
+$ find runs -name '*.pt' -size +1M
+runs/b/best.pt
+runs/a/model.pt
+$ find runs -name '*.pt' -size +1M -exec du -ch {} + | tail -1
+4.8M	total
+# P3: count the rows of every CSV at once
+$ find data -name '*.csv' | sort | xargs wc -l
+ 2 data/test.csv
+ 3 data/train.csv
+ 5 total
+# P4: last 2 lines of the log, then the count of each level
+$ tail -n 2 app.log
+2026-12-15 10:00:08 ERROR KeyError missing field
+2026-12-15 10:00:09 ERROR RateLimit from API
+$ awk '{print $3}' app.log | sort | uniq -c
+      6 ERROR
+      2 INFO
+      1 WARN
+# P5: did the command work? use the exit code
+$ grep -q ERROR app.log && echo "errors found, exit code $?"
+errors found, exit code 0
+$ grep -q CRITICAL app.log || echo "no CRITICAL, exit code $?"
+no CRITICAL, exit code 1`;
+
 const cmds = (t: string) => t.split('\n').filter((l) => l.startsWith('$ ')).map((l) => l.slice(2)).join('\n');
 
 const parts: [string, string][] = [
@@ -236,6 +304,9 @@ const parts: [string, string][] = [
   ['# 9 a long job in the background', cmds(T9)],
   ['# 10 environment variables and PATH', cmds(T10)],
   ['# 11 a remote server (not run here)', `${SERVER}\n# run here, into a local folder:\n${cmds(T11)}`],
+  ['# 12 a script: loops, variables, exit codes', `# run_lrs.sh\n${SCRIPT}\n# then, in the terminal:\n${cmds(T12)}`],
+  ['# 13 curl: talk to a web API', cmds(T13)],
+  ['# practice: a log, some checkpoints, two CSVs', TP.split('\n').filter((l) => l.startsWith('$ ') || l.startsWith('# P')).map((l) => l.replace(/^\$ /, '')).join('\n')],
 ];
 const code = parts.map(([h, s]) => `${h}\n${s}`).join('\n\n');
 /** Code-panel lines of part k (its comment line and its commands). */
@@ -267,6 +338,32 @@ function flow(items: { label: string; sub?: string; tone?: Tone; dim?: boolean }
   const edges: GraphEdge[] = items.slice(1).map((_, i) => ({ from: `n${i}`, to: `n${i + 1}`, dir: true, ...o.edge?.(i) }));
   return graph({ w: x - gap + 4, h: y + 40, nodes, edges, title: o.title });
 }
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const LX_QA = [
+  card('1. Absolute versus relative path?', 'An absolute path starts at the root, /, and works from anywhere. A relative path starts where you are: data/train.csv, ../notes, ~ for home (step 2). Scripts that cd around should use absolute paths or paths relative to the script.'),
+  card('2. How do you find something in a big log?', 'grep for lines that match, -i to ignore case, -n for line numbers, -r through folders; tail -f to follow a live log; less to scroll (steps 4 and 5). Chain them: grep ERROR app.log | awk … | sort | uniq -c counted the error types (practice 1).'),
+  card('3. What is a pipe, and what is redirection?', 'A pipe | sends one command’s output into the next command’s input (step 6). Redirection sends it to a file: &gt; replaces, &gt;&gt; appends, 2&gt; captures errors, 2&gt;&amp;1 merges errors into output (step 7).'),
+  card('4. Explain chmod 755.', 'Three digits for owner, group, others; each is read 4 + write 2 + run 1. 7 = rwx for you, 5 = r-x for the rest (step 8). A script needs x to run: chmod +x run_lrs.sh (step 12).'),
+  card('5. How do you keep training running after you log out?', 'nohup … &amp; with output redirected to a log, or a tmux / screen session you can reattach to (steps 9 and 11). ps and top show it; kill PID stops it politely, kill -9 forces it.'),
+  card('6. What is an environment variable, and PATH?', 'A named setting every program you start can read: export API_KEY=… (step 10). PATH lists the folders searched for commands, which is why which python can point at your venv. Keep secrets in env vars, not in code.'),
+  card('7. What is an exit code?', '0 means success, anything else failure; $? holds the last one. grep with no match exits 1 (step 12). &amp;&amp; and || branch on it, set -e stops a script at the first failure, and CI passes or fails on it.'),
+  card('8. How do you check disk space and big files?', 'df -h shows free space per disk; du -sh folder shows how much a folder uses; find runs -name "*.pt" -size +1M lists big checkpoints, 4.8M in total here (practice 2). Full disks are a top cause of crashed training runs.'),
+  card('9. How do you test an API from the terminal?', 'curl -s URL prints the body; -w "%{http_code}" prints the status: 200 OK, 404 not found (step 13). Add -H for headers like the API key and -d for a JSON body; pipe into jq or json.tool to read it.'),
+  card('10. How do you run a job every night?', 'cron: crontab -e and a line like 0 2 * * * /home/you/eval.sh &gt;&gt; eval.log 2&gt;&amp;1 runs it at 2:00 every day. Use absolute paths, because cron starts with a tiny PATH. On a team, a scheduler or CI job is easier to watch.'),
+];
+
+const LX_PRACTICE = [
+  card('1. Top errors', 'From app.log, count each kind of ERROR (the 4th word) and list them most first, with one pipeline.'),
+  card('2. Big checkpoints', 'Find every .pt file over 1 MB under runs/, then print their total size on one line.'),
+  card('3. Rows in every CSV', 'Count the lines (header included) of every CSV under data/ in one command, with a total.'),
+  card('4. Quick log check', 'Show the last 2 lines of app.log, then how many lines each level (INFO, WARN, ERROR) has.'),
+  card('5. Exit codes', 'Use grep -q with && and || to print a message only when app.log has ERROR lines, and another only when it has no CRITICAL lines. What exit code does each grep give?'),
+  card('6. Say it out loud', 'Explain to a teammate how you would start a 10-hour training run on a GPU server so it survives your laptop closing, and how you would check on it later.', 'keep'),
+];
 
 // ---------------------------------------------------------------- lesson
 export const lesson: Lesson = {
@@ -799,6 +896,118 @@ export const lesson: Lesson = {
         codeBox(SERVER, 'bash', 'on a real server (not run)'),
         term(T11, { 'sent 137 bytes  received 20 bytes  38292 bytes/sec': 'keep', 'sent 13041 bytes  received 70 bytes  1846619 bytes/sec': 'a' }, 'Terminal · rsync, run locally'),
       ),
+    ),
+  },
+  {
+    label: 'Scripts',
+    title: 'Shell scripts: loops, variables and exit codes',
+    kind: 'Step',
+    body: [
+      'A <strong>shell script</strong> is commands saved in a file, so a job you repeat becomes one command. The first line, <code>#!/usr/bin/env bash</code>, says which program runs it; <code>chmod +x</code> makes it runnable (the Permissions step). <code>set -euo pipefail</code> makes it stop at the first failing command instead of carrying on with bad data.',
+      'Inside: <code>lr=0.1</code> sets a variable and <code>$lr</code> reads it; <code>for lr in 0.1 0.01 0.001; do … done</code> repeats for each value; <code>$( … )</code> runs a command and drops its output in place. Three training runs, one log line each.',
+      'Every command ends with an <strong>exit code</strong>: 0 means success, anything else means failure, and <code>$?</code> holds the last one. grep finds no “dog”, so it exits <strong>1</strong>. <code>a &amp;&amp; b</code> runs b only if a worked; <code>a || b</code> runs b only if a failed. That is how scripts and CI decide what to do next.',
+    ],
+    example: { steps: [
+      'The loop runs 3 times: lr = 0.1, 0.01, 0.001, each appended to runs.log with &gt;&gt;.',
+      '<code>wc -l &lt; runs.log</code> → 3 → “done: 3 runs”.',
+      'grep -q dog → not found → <code>$?</code> = <strong>1</strong>. grep -q cat → 0 → &amp;&amp; prints found.',
+      'ls missing.txt fails → || prints the fallback message.',
+    ] },
+    note: { title: 'In AI', text: 'A sweep over learning rates, a nightly evaluation, a data download: all are usually a small bash script. CI pipelines (GitHub Actions) are shell commands whose exit codes pass or fail the build.' },
+    plain: [
+      { term: 'shell script', means: 'A text file of shell commands that runs as one program.', everyday: 'A recipe card you can hand to someone else to follow exactly.', ai: 'train.sh that sets variables, downloads data and starts training.' },
+      { term: 'variable ($name)', means: 'name=value stores text; $name reads it back. No spaces around the =.', everyday: 'A sticky label on a jar: write once, read many times.', ai: 'MODEL=tiny, then python train.py --model "$MODEL".' },
+      { term: 'exit code ($?)', means: 'A number every command returns: 0 for success, anything else for failure.', everyday: 'A thumbs up or thumbs down after each task.', ai: 'A failing test returns non-zero, and CI marks the build red.' },
+      { term: '&& / ||', means: '&& runs the next command only on success; || only on failure.', everyday: '“If the shop is open, buy milk; otherwise go to the next one.”', ai: 'pip install -r requirements.txt && python train.py' },
+    ],
+    lines: block(11),
+    facts: [
+      { label: 'Runs logged', value: '3' },
+      { label: 'Success', value: 'exit code 0' },
+      { label: 'grep, no match', value: 'exit code 1', hot: true },
+      { label: 'Safety line', value: 'set -euo pipefail' },
+    ],
+    view: () => row(
+      col(
+        codeBox(SCRIPT, 'bash', 'run_lrs.sh'),
+        table({ title: 'exit codes decide', cols: ['write', 'runs the second part when'], wave: true,
+          rows: [['a && b', 'a succeeded (exit 0)'], ['a || b', 'a failed (not 0)'], ['a ; b', 'always']],
+          cellTone: (i, j) => (j === 0 ? (i === 0 ? 'keep' : i === 1 ? 'drop' : '') : '') }),
+      ),
+      term(T12, { 'done: 3 runs': 'keep', '1': 'drop', 'found': 'keep', 'no file, using defaults': 'a' }),
+    ),
+  },
+  {
+    label: 'curl',
+    title: 'curl: talk to a web API from the terminal',
+    kind: 'Step',
+    body: [
+      '<code>curl</code> sends a web request and prints the answer. It is the fastest way to check an API without writing code. Here a tiny local server stands in for a model service: <code>curl -s localhost:8765/health.json</code> returns its JSON (<code>-s</code> hides the progress bar).',
+      'Every answer carries an <strong>HTTP status code</strong>. <code>-o /dev/null</code> throws the body away and <code>-w \'%{http_code}\'</code> prints just the code: <strong>200</strong> means OK, <strong>404</strong> means not found. Others you will meet: 401 (no or wrong key), 429 (too many requests: slow down), 500 (the server broke).',
+      'Pipe the JSON into <code>python3 -m json.tool</code> to print it neatly (or into <code>jq</code>). To call a real model API you add a key and a body: <code>-H "Authorization: Bearer $API_KEY"</code> and <code>-d \'{"prompt": "…"}\'</code>, with the key read from an environment variable, never typed into the script.',
+    ],
+    example: { steps: [
+      'GET /health.json → <code>{"status": "ok", "model": "tiny"}</code>.',
+      'Same request, only the code → <strong>200</strong>.',
+      'GET /missing → <strong>404</strong>.',
+      'Piped into json.tool → one field per line.',
+    ] },
+    note: { title: 'In AI', text: 'Every LLM provider documents its API with a curl example first. Health checks on a deployed model are a curl in a loop, and a 429 is your sign to back off, as in the Python lesson’s retry step.' },
+    plain: [
+      { term: 'curl', means: 'A command that sends a web request and prints the reply.', everyday: 'Phoning a shop and writing down exactly what they say.', ai: 'curl https://api…/v1/chat with a key and JSON body calls a model.' },
+      { term: 'HTTP status code', means: 'A three-digit number on every web reply: 2xx worked, 4xx your mistake, 5xx the server’s.', everyday: 'A delivery note: delivered, wrong address, or depot on fire.', ai: '429 means rate limited; 401 means a bad API key.' },
+      { term: 'endpoint', means: 'One address on a server that does one job, like /health or /v1/chat.', everyday: 'One counter in a post office: parcels here, stamps there.', ai: 'A deployed model usually has /predict and /health endpoints.' },
+    ],
+    lines: block(12),
+    facts: [
+      { label: '/health.json', value: '200', hot: true },
+      { label: '/missing', value: '404' },
+      { label: 'Rate limited', value: '429' },
+      { label: 'Bad key', value: '401' },
+    ],
+    view: () => row(
+      table({ title: 'status codes you will meet', cols: ['code', 'means', 'do this'], wave: true,
+        rows: [['200', 'OK', 'read the body'], ['401', 'no or wrong key', 'check the API key'], ['404', 'no such endpoint', 'check the URL'], ['429', 'too many requests', 'wait and retry'], ['500', 'server error', 'retry later, report it']],
+        rowTone: (i) => (i === 0 ? 'keep' : i === 3 ? 'hot' : '') }),
+      term(T13, { '200': 'keep', '404': 'drop' }),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about Linux and the shell',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise whose terminal proves it.',
+      'For AI roles these come up as “you are on a GPU server and…” questions. The most asked are 2 (searching logs), 5 (keeping a job running), 6 (environment variables) and 8 (disk space). Answer with the exact command, then what its output tells you.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say the command and what it does in one sentence.',
+      'Give the flags you would use and an example from this lesson.',
+      'Say what you would look for in the output.',
+      'Name the common mistake: a missing x bit, a relative path in cron, a secret in a script.',
+    ] },
+    note: { title: 'Watch out', text: 'rm -rf with a variable in the path is how people delete whole folders by accident: if the variable is empty, the path changes. Check with echo or ls first, and quote variables: rm -rf "$DIR/tmp".' },
+    view: () => row(col(...LX_QA.slice(0, 5)), col(...LX_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Make a folder with a small app.log, a few .pt files and two CSVs (or use your own project), and write each command before you look at the answer. The answers were printed by running the commands in the last part of the code panel, in bash 5.2 on Linux.',
+      'Exercise 1 is the pipeline you will type most in real work: filter, cut out one field, sort, count, sort by count. Timeouts led with 3 of the 6 errors.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Say what the output should look like before you run it.',
+      'Build pipelines one stage at a time, running after each |.',
+      'Compare with the output for that exercise (they start # P1 … # P5).',
+      'Change one flag (sort without -n, find without -size) and predict the difference.',
+    ] },
+    note: { title: 'Stretch', text: 'Turn exercise 1 into a script that takes the log file as its first argument ("$1"), exits with code 1 when there are more than 5 errors, and prints the top error. Then run it with && echo healthy || echo alert.' },
+    lines: block(13),
+    view: () => row(
+      col(...LX_PRACTICE),
+      term(TP, { '      3 Timeout': 'keep', '4.8M\ttotal': 'keep', ' 5 total': 'keep', 'errors found, exit code 0': 'keep', 'no CRITICAL, exit code 1': 'a' }, 'Answers · bash'),
     ),
   },
   ],
