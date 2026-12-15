@@ -7,6 +7,12 @@
 // uvicorn 0.25) ran on 127.0.0.1:8765, and these scripts called it with
 // requests 2.31 and httpx 0.28 on Python 3.11. No outside network was used.
 // The fake server counts words as "tokens" and writes one word every 0.2 s.
+// Added for interview readiness: safe retries (idempotency keys and which
+// HTTP methods are safe to repeat), requests.Session connection reuse,
+// validating replies with pydantic, 10 interview questions and 5 practice
+// exercises. Those ran against a second fake server on the same port
+// (FastAPI 0.168, uvicorn 0.57) with requests 2.34, httpx 0.29 and
+// pydantic 2.14 on Python 3.13.
 
 import { esc } from '../../engine/measure';
 import type { Lesson } from '../types';
@@ -58,13 +64,22 @@ for attempt in range(4):
     if r.status_code != 429:
         break
     time.sleep(2 ** attempt)    # 1, 2, 4, 8 s`],
-  ['# 10 stream: read the reply while it is written', `with requests.post(f"{BASE}/v1/chat", headers=HEADERS,
+  ['# 10 retry a POST safely: an idempotency key', `import uuid
+headers = {**HEADERS, "Idempotency-Key": str(uuid.uuid4())}
+for attempt in range(3):           # same key on every try
+    try:
+        r = requests.post(f"{BASE}/v1/jobs", headers=headers,
+                          json={"model": "tiny-1"}, timeout=1)
+        break
+    except requests.Timeout:
+        pass                       # the job may exist already`],
+  ['# 11 stream: read the reply while it is written', `with requests.post(f"{BASE}/v1/chat", headers=HEADERS,
                    json={**payload, "stream": True},
                    stream=True, timeout=10) as r:
     for line in r.iter_lines(decode_unicode=True):
         if line.startswith("data: "):
             print(line)`],
-  ['# 11 many calls at once: httpx + asyncio', `import asyncio, httpx
+  ['# 12 many calls at once: httpx + asyncio', `import asyncio, httpx
 
 async def ask(client, body):
     r = await client.post("/v1/chat", json=body)
@@ -75,6 +90,91 @@ async def main(bodies):
             headers=HEADERS, timeout=10) as client:
         jobs = [ask(client, b) for b in bodies]
         return await asyncio.gather(*jobs)`],
+  ['# 13 reuse one connection: requests.Session', `with requests.Session() as s:
+    s.headers.update(HEADERS)      # set once
+    for _ in range(200):
+        s.get(f"{BASE}/health", timeout=5)   # 1 connection`],
+  ['# 14 check the reply\'s shape: pydantic', `from pydantic import BaseModel, ValidationError
+
+class Message(BaseModel):
+    role: str
+    content: str
+
+class Usage(BaseModel):
+    input_tokens: int
+    output_tokens: int
+
+class ChatReply(BaseModel):
+    id: str
+    reply: Message
+    usage: Usage
+
+chat = ChatReply.model_validate(r.json())   # or ValidationError`],
+  ['# 15 practice: pages, Retry-After, a semaphore, jitter, validation', `import asyncio, random, time
+import httpx, requests
+from pydantic import BaseModel, ValidationError
+from api import BASE, HEADERS
+
+# P1 page through every file with a cursor
+cursor, names, pages = None, [], 0
+while True:
+    r = requests.get(f"{BASE}/v1/files", headers=HEADERS, timeout=5,
+                     params={"limit": 3, "cursor": cursor})
+    page = r.json()
+    names += page["data"]
+    pages += 1
+    cursor = page["next_cursor"]
+    if cursor is None:
+        break
+print("P1", pages, len(names), names[-1])
+
+# P2 obey Retry-After on 429
+waits = []
+def embed(text):
+    while True:
+        r = requests.post(f"{BASE}/v1/embed", headers=HEADERS,
+                          json={"input": text}, timeout=5)
+        if r.status_code != 429:
+            return r.json()["dims"]
+        wait = float(r.headers["Retry-After"])
+        waits.append(wait)
+        time.sleep(wait)
+dims = [embed(t) for t in ["good", "bad", "fine"]]
+print("P2", dims, waits)
+
+# P3 at most 3 calls in flight
+async def p3():
+    sem = asyncio.Semaphore(3)
+    async with httpx.AsyncClient(base_url=BASE, headers=HEADERS,
+                                 timeout=10) as client:
+        async def one():
+            async with sem:
+                await client.get("/v1/slow")
+        t = time.perf_counter()
+        await asyncio.gather(*(one() for _ in range(9)))
+        took = time.perf_counter() - t
+        peak = (await client.get("/debug/inflight")).json()["max"]
+    print("P3", peak, round(took, 1))
+asyncio.run(p3())
+
+# P4 backoff with full jitter
+random.seed(0)
+delays = [round(random.uniform(0, min(8, 2 ** a)), 2) for a in range(5)]
+print("P4", delays)
+
+# P5 validate rows, keep the good ones
+class Row(BaseModel):
+    text: str
+    stars: int
+rows = [{"text": "great", "stars": 5}, {"text": "meh", "stars": "3"},
+        {"text": "bad", "stars": "two"}]
+good, bad = [], []
+for i, row in enumerate(rows):
+    try:
+        good.append(Row.model_validate(row))
+    except ValidationError:
+        bad.append(i)
+print("P5", [g.stars for g in good], bad)`],
 ];
 const code = parts.map(([h, s]) => `${h}\n${s}`).join('\n\n');
 /** Code-panel lines of part k (its comment line and its code). */
@@ -299,6 +399,186 @@ The capital of Japan is Tokyo.
 The capital of Italy is Rome.
 The capital of Kenya is Nairobi.
 The capital of Peru is Lima.`;
+
+// ---------------------------------------------------------------- safe retries, sessions, validation, practice
+// Run against a second fake server (FastAPI 0.168 + uvicorn 0.57) on the same
+// port, with requests 2.34, httpx 0.29 and pydantic 2.14 on Python 3.13.
+const PY_IDEM = `import uuid, requests
+from api import BASE, HEADERS
+
+def start_job(use_key):
+    headers = dict(HEADERS)
+    if use_key:
+        headers["Idempotency-Key"] = str(uuid.uuid4())
+    for attempt in range(3):
+        try:
+            r = requests.post(f"{BASE}/v1/jobs", headers=headers,
+                              json={"model": "tiny-1",
+                                    "file": "reviews.jsonl"},
+                              timeout=1)
+            return r.status_code, r.json()["id"]
+        except requests.Timeout:
+            print("  timeout, retrying")
+
+print("no key:  ", start_job(False))
+print("with key:", start_job(True))
+r = requests.get(f"{BASE}/v1/jobs", headers=HEADERS, timeout=5)
+print([job["id"] for job in r.json()["data"]])`;
+const OUT_IDEM = `  timeout, retrying
+no key:   (201, 'job-2')
+  timeout, retrying
+with key: (200, 'job-3')
+['job-1', 'job-2', 'job-3']`;
+const PY_SESSION = `import time, requests
+from api import BASE
+
+def per_call(get, n=200):
+    requests.get(f"{BASE}/debug/connections")   # reset the count
+    t = time.perf_counter()
+    for _ in range(n):
+        get(f"{BASE}/health", timeout=5)
+    ms = (time.perf_counter() - t) / n * 1000
+    opened = requests.get(f"{BASE}/debug/connections").json()["opened"]
+    return f"{ms:.2f} ms per call, connections opened: {opened}"
+
+print("requests.get:", per_call(requests.get))
+with requests.Session() as s:
+    s.headers["User-Agent"] = "review-labeller/1.0"
+    print("Session.get: ", per_call(s.get))`;
+const OUT_SESSION = `requests.get: 1.68 ms per call, connections opened: 200
+Session.get:  1.35 ms per call, connections opened: 1`;
+const PY_VALID = `import requests
+from pydantic import BaseModel, ValidationError
+from api import URL, HEADERS, body
+
+class Message(BaseModel):
+    role: str
+    content: str
+
+class Usage(BaseModel):
+    input_tokens: int
+    output_tokens: int
+
+class ChatReply(BaseModel):
+    id: str
+    model: str
+    reply: Message
+    usage: Usage
+
+for model in ["tiny-1", "tiny-old"]:
+    r = requests.post(URL, headers=HEADERS, timeout=10,
+                      json=body("Capital of Japan?", model))
+    try:
+        chat = ChatReply.model_validate(r.json())
+        print(model, "->", chat.reply.content,
+              chat.usage.output_tokens)
+    except ValidationError as e:
+        print(model, "->", e.error_count(), "errors")
+        print(e)`;
+const OUT_VALID = `tiny-1 -> The capital of Japan is Tokyo. 6
+tiny-old -> 2 errors
+2 validation errors for ChatReply
+reply
+  Field required [type=missing, input_value={'id': 'chat-0002', 'mode...put_tokens': '6 words'}}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+usage.output_tokens
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='6 words', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/int_parsing`;
+const PY_PRACTICE = `import asyncio, random, time
+import httpx, requests
+from pydantic import BaseModel, ValidationError
+from api import BASE, HEADERS
+
+# P1 page through every file with a cursor
+cursor, names, pages = None, [], 0
+while True:
+    r = requests.get(f"{BASE}/v1/files", headers=HEADERS, timeout=5,
+                     params={"limit": 3, "cursor": cursor})
+    page = r.json()
+    names += page["data"]
+    pages += 1
+    cursor = page["next_cursor"]
+    if cursor is None:
+        break
+print("P1", pages, len(names), names[-1])
+
+# P2 obey Retry-After on 429
+waits = []
+def embed(text):
+    while True:
+        r = requests.post(f"{BASE}/v1/embed", headers=HEADERS,
+                          json={"input": text}, timeout=5)
+        if r.status_code != 429:
+            return r.json()["dims"]
+        wait = float(r.headers["Retry-After"])
+        waits.append(wait)
+        time.sleep(wait)
+dims = [embed(t) for t in ["good", "bad", "fine"]]
+print("P2", dims, waits)
+
+# P3 at most 3 calls in flight
+async def p3():
+    sem = asyncio.Semaphore(3)
+    async with httpx.AsyncClient(base_url=BASE, headers=HEADERS,
+                                 timeout=10) as client:
+        async def one():
+            async with sem:
+                await client.get("/v1/slow")
+        t = time.perf_counter()
+        await asyncio.gather(*(one() for _ in range(9)))
+        took = time.perf_counter() - t
+        peak = (await client.get("/debug/inflight")).json()["max"]
+    print("P3", peak, round(took, 1))
+asyncio.run(p3())
+
+# P4 backoff with full jitter
+random.seed(0)
+delays = [round(random.uniform(0, min(8, 2 ** a)), 2) for a in range(5)]
+print("P4", delays)
+
+# P5 validate rows, keep the good ones
+class Row(BaseModel):
+    text: str
+    stars: int
+rows = [{"text": "great", "stars": 5}, {"text": "meh", "stars": "3"},
+        {"text": "bad", "stars": "two"}]
+good, bad = [], []
+for i, row in enumerate(rows):
+    try:
+        good.append(Row.model_validate(row))
+    except ValidationError:
+        bad.append(i)
+print("P5", [g.stars for g in good], bad)`;
+const OUT_PRACTICE = `P1 3 8 reviews-08.jsonl
+P2 [8, 8, 8] [1.0, 1.0]
+P3 3 1.5
+P4 [0.84, 1.52, 1.68, 2.07, 4.09]
+P5 [5, 3] [2]`;
+
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const API_QA = [
+  card('1. What happens when you call an API?', 'Your code sends a request (method, URL, headers, body) to a server; the server sends back a response with a status code, headers and a body, usually JSON. requests or httpx turn that JSON into a dict (steps 1, 2 and 4).'),
+  card('2. GET or POST: what is the difference?', 'GET reads, with inputs in the URL’s query string, and is safe to repeat. POST sends a body, usually JSON, to create or run something, and repeating it can do it twice. Chat calls use POST because the prompt goes in the body (steps 3, 6 and 10).'),
+  card('3. Which status codes do you retry?', '429 (too many requests) and 5xx such as 500, 502 and 503: the request was fine but came at a bad time. Never blindly retry 400, 401, 403, 404 or 422: the same request gets the same error, so fix it instead (step 7).'),
+  card('4. How do you handle rate limits?', 'Retry 429s with exponential backoff plus random jitter, obey a Retry-After header when there is one, and cap how many calls run at once with a semaphore. Better still, send fewer calls: batch, cache, or use the batch endpoint (step 9, practice 2 to 4).'),
+  card('5. Why set a timeout, and what value?', 'Without one, requests waits forever and a stuck call freezes the program. Pick a little above the slowest normal reply (long model answers can need tens of seconds), catch requests.Timeout, and retry or report (step 8).'),
+  card('6. Where do API keys go?', 'In environment variables, loaded from a .env file that is listed in .gitignore, or from a secret manager in production. Never in code, logs or the frontend. A leaked key gets revoked and replaced, because git history keeps it (step 5).'),
+  card('7. Why stream a model’s reply?', 'The user sees the first words after a fraction of a second instead of waiting for the whole answer, which feels much faster. The server sends small server-sent-event lines (data: …) that you read and join as they arrive (step 11).'),
+  card('8. When does async help?', 'When the program mostly waits on the network, as API calls do: many calls can wait at the same time, so 5 calls took about the time of 1. It does not speed up CPU-heavy work. gather() keeps results in input order (step 12, practice 3).'),
+  card('9. A POST timed out. Is it safe to retry?', 'Not by default: the server may have done the work and lost only the reply, so a retry can create a duplicate. Send the same Idempotency-Key on every try, or check first whether the thing was created (step 10).'),
+  card('10. How do you protect your code from a changed response format?', 'Check the status with raise_for_status(), then validate the JSON against a pydantic model, so a missing field or wrong type fails at once with a clear error instead of deep in your code (steps 7 and 14, practice 5).'),
+];
+
+const API_PRACTICE_CARDS = [
+  card('1. Every page', 'GET /v1/files returns 3 names at a time and a next_cursor. Loop until next_cursor is None. How many pages and names, and what is the last name?'),
+  card('2. Retry-After', 'POST /v1/embed allows 1 call per second and answers 429 with a Retry-After header. Embed 3 texts and record every wait.'),
+  card('3. Cap the crowd', 'Call GET /v1/slow (0.5 s each) 9 times with httpx, at most 3 in flight. What peak does /debug/inflight report, and about how long does it take?'),
+  card('4. Jitter', 'With random.seed(0), make full-jitter backoff delays for tries 0 to 4: uniform between 0 and min(8, 2 ** try). Round to 2 places.'),
+  card('5. Keep the good rows', 'Validate 3 rows with a pydantic Row(text: str, stars: int). Which rows pass, what stars do they hold, and which index fails?'),
+  card('6. Say it out loud', 'Explain to a teammate why a timeout on “start a fine-tuning job” can lead to two jobs, and how to stop it.', 'keep'),
+];
 
 // ---------------------------------------------------------------- diagram helpers
 const tc = (tone: Tone | undefined) => (tone ? ` t-${tone}` : '');
@@ -712,6 +992,46 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Safe retries',
+    title: 'Retry a POST safely: methods and idempotency keys',
+    kind: 'Concept',
+    body: [
+      'A timeout does not mean the server did nothing. It may have done the work and only the <strong>reply</strong> got lost. Retrying a GET is harmless: reading twice changes nothing. Retrying a POST that <em>creates</em> something can create it twice.',
+      'An action is <strong>idempotent</strong> when doing it twice leaves the same result as doing it once. GET, PUT (replace) and DELETE are idempotent by the HTTP rules; POST is not. The fix many APIs offer is an <strong>Idempotency-Key</strong> header: a random id you make once per action and send on every retry. The server remembers it and returns the first result instead of doing the work again.',
+      'This fake server is slow on every other job request, so the first try of each run times out after 1 s while the server still makes the job. Without a key the retry made a second job (job-1 and job-2, both for one click). With a key the retry got back job-3 with status 200 instead of 201, and no extra job was made.',
+    ],
+    example: { title: 'Read the output', steps: [
+      'No key: try 1 times out, but job-1 was made. Try 2 → <code>201</code> job-2. <strong>Two jobs</strong> for one request.',
+      'With key: try 1 times out, job-3 was made and stored under the key. Try 2, same key → <code>200</code> job-3.',
+      'The server’s list: <code>job-1, job-2, job-3</code>. Only the run without a key made a duplicate.',
+      'Make the key once, before the loop, so every retry sends the same one.',
+    ] },
+    note: { title: 'In AI', text: 'Starting a fine-tuning job, a batch job or a payment twice costs real money. Check whether the provider supports an idempotency key, and make every POST you retry safe to repeat.' },
+    plain: [
+      { term: 'idempotent', means: 'Doing it once or many times gives the same end state.', everyday: 'Pressing a lift button twice still calls one lift.', ai: 'Decides which calls your retry loop may repeat without harm.' },
+      { term: 'Idempotency-Key', means: 'A header with a unique id for one action; the server uses it to spot and ignore repeats.', everyday: 'An order number: the shop will not ship the same order twice.', ai: 'Makes retries of “create a job” or “charge a card” safe.' },
+      { term: '201 Created vs 200 OK', means: '201 says something new was made; 200 here says “already made, here it is”.', everyday: 'A new ticket printed versus your old ticket shown again.', ai: 'Lets you see in a log whether a retry made a duplicate.' },
+      { term: 'uuid4', means: 'A random 128-bit id from Python’s uuid module, practically never repeated.', everyday: 'A lottery number long enough that no two people ever get the same one.', ai: 'The usual way to make an idempotency key or a request id.' },
+    ],
+    lines: block(9),
+    facts: [
+      { label: 'No key', value: '2 jobs', hint: 'job-1, job-2' },
+      { label: 'With key', value: '1 job', hint: 'job-3 twice', hot: true },
+      { label: 'Idempotent', value: 'GET, PUT, DELETE' },
+      { label: 'Not', value: 'POST' },
+    ],
+    view: () => row(
+      codeBox(PY_IDEM, 'python', 'jobs.py'),
+      col(
+        output(OUT_IDEM, { title: 'Output', tone: (i) => (i === 1 ? 'drop' : i === 3 ? 'keep' : i === 4 ? 'b' : '') }),
+        table({ title: 'HTTP methods', cols: ['method', 'does', 'safe to retry?'], wave: true, rows: [
+          ['GET', 'read', 'yes'], ['PUT', 'replace', 'yes'], ['DELETE', 'remove', 'yes'],
+          ['PATCH', 'change part', 'not always'], ['POST', 'create', 'only with a key'],
+        ], rowTone: (i) => (i === 4 ? 'a' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'Streaming',
     title: 'Streaming: read the reply while it is written',
     kind: 'Step',
@@ -733,7 +1053,7 @@ export const lesson: Lesson = {
       { term: 'stream=True / iter_lines()', means: 'stream=True: do not download the body at once. iter_lines(): give me the body one line at a time.', everyday: 'Reading a fax as each line prints, not after the last page.', ai: 'The loop that turns a model stream into words on screen.' },
       { term: 'delta', means: 'The new bit of text in one event, to be added to what came before.', everyday: 'One new word added to a sentence being dictated.', ai: 'text += delta builds the full reply from the stream.' },
     ],
-    lines: block(9),
+    lines: block(10),
     facts: [
       { label: 'Events', value: '8', hint: '6 words, usage, DONE' },
       { label: 'First word', value: '0.41 s', hot: true },
@@ -773,7 +1093,7 @@ export const lesson: Lesson = {
       { term: 'httpx.AsyncClient', means: 'An HTTP client like requests, but its calls can be awaited; base_url and headers are set once.', everyday: 'One phone line that can hold several calls on hold.', ai: 'The usual way to call model APIs from async web servers (FastAPI, Section 14).' },
       { term: 'batch endpoint', means: 'An API that takes many requests in one upload and returns all results later, often at a lower price.', everyday: 'Dropping off a bag of laundry and picking it up tomorrow.', ai: 'Good for big offline jobs like labelling or evaluation runs.' },
     ],
-    lines: block(10),
+    lines: block(11),
     facts: [
       { label: 'Calls', value: '5' },
       { label: 'One by one', value: '≈ 8 s' },
@@ -788,6 +1108,118 @@ export const lesson: Lesson = {
           ...countries.map((c, i) => ({ label: i === 0 ? 'gather()' : '', bars: [{ from: 8.26, to: 9.87, text: c, tone: 'keep' as Tone }] })),
         ] }),
         output(OUT_ASYNC, { title: 'Output', tone: (i) => (i === 0 ? 'a' : i === 1 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Sessions',
+    title: 'Reuse one connection: requests.Session',
+    kind: 'Step',
+    body: [
+      'Before the first byte of a request goes out, your computer and the server open a <strong>connection</strong> (and for https:// also agree on encryption). <code>requests.get()</code> opens a new connection for every call and closes it after.',
+      'A <code>requests.Session</code> keeps the connection open and reuses it, and it also holds settings such as headers so you set them once. The script made 200 calls each way: plain <code>requests.get</code> opened <strong>200</strong> connections; the Session opened <strong>1</strong>.',
+      'On this computer that saves only 0.33 ms a call (1.68 → 1.35 ms), because the server is a few centimetres away. Over the internet, with encryption to set up, each new connection costs a network round trip or more, so a Session matters much more there. <code>httpx.Client</code> and <code>httpx.AsyncClient</code> (step 12) reuse connections the same way.',
+    ],
+    example: { title: 'Read the output', steps: [
+      '<code>requests.get</code>: 1.68 ms per call, 200 connections opened.',
+      '<code>Session.get</code>: 1.35 ms per call, 1 connection opened.',
+      'Headers set on the Session, like the User-Agent here, go with every call without being passed again.',
+      'Use <code>with requests.Session() as s:</code> so the connection is closed at the end.',
+    ] },
+    note: { title: 'In AI', text: 'Official model SDKs (the clients you import from openai or anthropic) keep one HTTP client inside them. Make the client once at start-up and reuse it, instead of making a new one per request.' },
+    plain: [
+      { term: 'connection', means: 'An open line between two computers that requests and replies travel over.', everyday: 'A phone call: dialling takes time, talking on an open line does not.', ai: 'Opening one per call wastes time on every model request.' },
+      { term: 'requests.Session', means: 'An object that keeps connections open and remembers headers and other settings across calls.', everyday: 'Staying on the line instead of hanging up and redialling for each question.', ai: 'Use one Session for a whole batch of API calls.' },
+      { term: 'keep-alive', means: 'The HTTP feature that leaves a connection open after a reply, ready for the next request.', everyday: 'Leaving the door propped open for the next delivery.', ai: 'What Session and httpx clients use under the hood.' },
+    ],
+    lines: block(12),
+    facts: [
+      { label: 'Calls', value: '200 each way' },
+      { label: 'requests.get', value: '200 connections' },
+      { label: 'Session', value: '1 connection', hot: true },
+      { label: 'Per call', value: '1.68 → 1.35 ms' },
+    ],
+    view: () => row(
+      codeBox(PY_SESSION, 'python', 'session.py'),
+      col(
+        output(OUT_SESSION, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : 'a') }),
+        table({ title: 'what each one does', cols: ['', 'requests.get', 'Session.get'], wave: true, rows: [
+          ['connection per call', 'new', 'reused'], ['headers', 'pass every time', 'set once'], ['best for', 'one quick call', 'many calls'],
+        ], colTone: (j) => (j === 2 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Validate',
+    title: 'Check the reply’s shape: pydantic',
+    kind: 'Step',
+    body: [
+      '<code>r.json()</code> gives a plain dict, and nothing checks it. If the provider changes its format, <code>data["reply"]["content"]</code> fails deep in your code with a <code>KeyError</code>, or worse, a wrong type flows on silently.',
+      '<strong>pydantic</strong> lets you describe the shape you expect as a class with typed fields. <code>ChatReply.model_validate(r.json())</code> checks the whole reply at once and gives back an object, so you write <code>chat.reply.content</code> and your editor can autocomplete it.',
+      'The fake server’s <code>tiny-old</code> model answers in an older format: the text is under <code>"text"</code>, not <code>"reply"</code>, and <code>output_tokens</code> is the string <code>"6 words"</code>. pydantic reported both problems by name, with the field path, in one <code>ValidationError</code>.',
+    ],
+    example: { title: 'Read the output', steps: [
+      'tiny-1 passed: <code>chat.reply.content</code> is the sentence and <code>chat.usage.output_tokens</code> is the int 6.',
+      'tiny-old: <strong>2 errors</strong>. <code>reply</code>: Field required. <code>usage.output_tokens</code>: not a valid integer.',
+      'Each error gives the field path, what was wrong and the value it got.',
+      'pydantic is lax by default: the string "3" would become the int 3, but "6 words" cannot (practice 5).',
+    ] },
+    note: { title: 'In AI', text: 'The same classes check the JSON a model writes when you ask for structured output, and FastAPI uses pydantic to check what clients send to your own API (Section 14).' },
+    plain: [
+      { term: 'pydantic BaseModel', means: 'A class whose typed fields describe the data you expect; it checks and converts data when you build it.', everyday: 'A form with labelled boxes that rejects a phone number in the date box.', ai: 'Catches a changed API format at the edge of your code, not deep inside it.' },
+      { term: 'model_validate', means: 'Builds the object from a dict, checking every field, or raises ValidationError.', everyday: 'A customs check of a whole suitcase at the border.', ai: 'Run it on every API reply you depend on.' },
+      { term: 'ValidationError', means: 'The error pydantic raises, listing every field that is missing or has the wrong type.', everyday: 'A marked exam paper showing every wrong answer, not just the first.', ai: 'Log it with the raw reply so you can see what the provider changed.' },
+    ],
+    lines: block(13),
+    facts: [
+      { label: 'tiny-1', value: 'valid', hint: '6 output tokens' },
+      { label: 'tiny-old', value: '2 errors', hot: true },
+      { label: 'Missing', value: 'reply' },
+      { label: 'Wrong type', value: 'usage.output_tokens' },
+    ],
+    view: () => row(
+      codeBox(PY_VALID, 'python', 'validate.py'),
+      output(OUT_VALID, { title: 'Output', tone: (i) => (i === 0 ? 'keep' : i === 1 || i === 2 ? 'hot' : i === 3 || i === 6 ? 'a' : '') }),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about calling APIs',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
+      'For AI engineering roles the favourites are 4 (rate limits), 5 (timeouts), 7 (streaming) and 9 (safe retries): they show whether your code survives a batch of 10,000 calls.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Never paste a real API key into a shared screen, a notebook you hand in or a code sample in an interview. Say “the key comes from an environment variable” and show os.environ.' },
+    view: () => row(col(...API_QA.slice(0, 5)), col(...API_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise yourself before you look at the answers. The answers are one script (the last part of the code panel) run against the same fake server, and the output under it is its real output.',
+      'Exercise 4 has no server: with <code>random.seed(0)</code> your delays should match exactly. Exercise 3’s time will differ a little on your computer, but the peak of 3 calls in flight should not.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Predict the output before you run your code.',
+      'Write the code without looking at the solution.',
+      'Compare with the P1 to P5 lines.',
+      'Change one number (page size, semaphore size, seed) and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Combine them: page through the files (P1) and embed each name with at most 3 calls in flight (P3), retrying 429s with Retry-After (P2) and checking each reply with pydantic (P5).' },
+    lines: block(14),
+    view: () => row(
+      col(...API_PRACTICE_CARDS),
+      col(
+        codeBox(PY_PRACTICE, 'python', 'practice.py'),
+        output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 2 ? 'keep' : '') }),
       ),
     ),
   },
