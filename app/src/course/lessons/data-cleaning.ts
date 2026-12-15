@@ -8,6 +8,9 @@
 // of shop reviews meant for a sentiment model. Every output below was printed
 // by pandas 2.0.3 on Python 3.11 (run, not typed). Scaling, encoding and the
 // train / test split belong to the next lesson (Data Preprocessing).
+// Added later for interview readiness: why values are missing (MCAR, MAR,
+// MNAR), 10 interview questions and 5 exercises, run with pandas 3.1 and
+// NumPy 2.5 on Python 3.13.
 
 import type { Lesson } from '../types';
 import { callout, code as codeBox, col, output, row, table, type Tone } from '../views';
@@ -257,6 +260,89 @@ def fix_country(df):
 
 // ---------------------------------------------------------------- code panel
 // The whole lesson as one script; each step lights up its own block.
+const PY_WHY = `import numpy as np, pandas as pd
+rng = np.random.default_rng(0)
+n = 1000
+age = pd.Series(rng.integers(18, 70, n))
+income = (20_000 + 900 * (age - 18) + rng.normal(0, 8_000, n)).round(-2)
+print("true mean", round(income.mean()))
+
+mcar = income.mask(rng.random(n) < 0.3)              # random 30%
+mar = income.mask((age < 35) & (rng.random(n) < 0.6))  # the young skip it
+mnar = income.mask(income > income.quantile(0.7))     # high earners hide
+for name, s in [("MCAR", mcar), ("MAR", mar), ("MNAR", mnar)]:
+    print(f"{name:4} {s.isna().sum():3} missing, mean of the rest {round(s.mean())}")
+
+band = pd.cut(age, [17, 34, 49, 69])
+fill_all = mar.fillna(mar.median())
+fill_band = mar.fillna(mar.groupby(band, observed=True).transform("median"))
+print("MAR filled: one median", round(fill_all.mean()),
+      "| median per age band", round(fill_band.mean()))`;
+const OUT_WHY = `true mean 43609
+MCAR 323 missing, mean of the rest 43670
+MAR  181 missing, mean of the rest 47558
+MNAR 297 missing, mean of the rest 35729
+MAR filled: one median 47728 | median per age band 43873`;
+
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const CL_QA = [
+  card('1. Your first five minutes with a new dataset?', 'shape, info() for types and non-null counts, head(), describe() for ranges, value_counts() on categories, and duplicated().sum(). These find most problems before you write any fix (step 2).'),
+  card('2. How do you find duplicates that are not exact?', 'Normalise first (strip spaces, lower-case, remove punctuation), then compare; for near-duplicates compare a key such as user + text, or a hash of the cleaned text. Exact duplicated() found 0 in practice 1; after normalising it found 2 (step 3).'),
+  card('3. A numeric column was read as text. Why, and how do you fix it?', 'One bad value such as “$1,299” or “n/a” turns the whole column into text. Remove the symbols, then pd.to_numeric(errors="coerce") turns what still fails into NaN, so you can count and inspect it (step 4, practice 2).'),
+  card('4. How do you detect outliers?', 'The IQR rule flags values below Q1 − 1.5·IQR or above Q3 + 1.5·IQR; the z-score flags values more than about 3 standard deviations from the mean, but the outlier itself inflates the mean and std. Then decide: error to fix, or rare but real (step 7, practice 3).'),
+  card('5. Drop or fill missing values?', 'Never fill the label. Drop rows when few are missing at random; otherwise fill features with the median (numbers) or mode (categories), fitted on training data only, and add a was-missing flag (step 8).'),
+  card('6. What are MCAR, MAR and MNAR?', 'Missing completely at random, at random given another column, and not at random (depends on the missing value itself). Only MCAR leaves an unbiased sample; MAR can be fixed with group-wise fills; MNAR needs a flag and honest reporting (step 9).'),
+  card('7. Mean or median for imputation?', 'The median, for skewed data or data with outliers: one wrong age of 250 pulled the mean to 55.2 while the median stayed 34.0. The mean is fine for roughly symmetric data with no outliers (step 8).'),
+  card('8. How do you clean text for an NLP model?', 'Remove HTML and extra spaces, fix encoding, and decide on case and punctuation for the model you use. Modern transformer tokenizers want near-raw text, so clean less for them than for bag-of-words models (step 10).'),
+  card('9. How do you make cleaning reproducible?', 'Put every step in one function or script that reads the raw file and writes a new one, log row counts after each step, never edit raw data by hand, and add checks that fail loudly (steps 11 and 12).'),
+  card('10. What goes wrong with dates?', 'Mixed formats and day-first vs month-first: 03/11 is March 11 or 3 November. In practice 5, dayfirst=True even turned the ISO date 2026-11-02 into 11 February. Parse each known format explicitly and store ISO dates (step 4, practice 5).'),
+];
+
+const CL_PRACTICE_CARDS = [
+  card('1. Hidden duplicates', 'Count duplicates in " Great!", "great!", "GREAT! ", "too slow" as they are, then after strip and lower.'),
+  card('2. Prices as text', 'Turn "$1,299.00", "45", "n/a" and "12.5 USD" into numbers, with NaN for what cannot be read.'),
+  card('3. IQR fences', 'Find the lower and upper fences of 10, 12, 12, 13, 12, 11, 14, 13, 15, 102, and list the outliers.'),
+  card('4. Fill by group', 'Fill each missing rent with the median rent of its own city, after adding a rent_missing flag.'),
+  card('5. Mixed dates', 'Parse "2026-11-02", "03/11/2026" and "Nov 4, 2026" with format="mixed" and dayfirst=True. Check every result.'),
+  card('6. Say it out loud', 'Explain to a teammate why filling missing incomes with one median can make a model think young people earn more than they do.', 'keep'),
+];
+
+const CL_PY_PRACTICE = `import numpy as np, pandas as pd
+
+# P1 duplicates hiding behind spaces and case
+t = pd.Series([" Great!", "great!", "GREAT! ", "too slow"])
+print("P1", t.duplicated().sum(), t.str.strip().str.lower().duplicated().sum())
+
+# P2 prices as text
+p = pd.Series(["$1,299.00", "45", "n/a", "12.5 USD"])
+clean = p.str.replace(r"[$,]|USD", "", regex=True).str.strip()
+print("P2", pd.to_numeric(clean, errors="coerce").tolist())
+
+# P3 the IQR rule
+x = pd.Series([10, 12, 12, 13, 12, 11, 14, 13, 15, 102])
+q1, q3 = x.quantile([0.25, 0.75])
+lo, hi = q1 - 1.5 * (q3 - q1), q3 + 1.5 * (q3 - q1)
+print("P3", lo, hi, x[(x < lo) | (x > hi)].tolist())
+
+# P4 fill rent with the median of its own city
+df = pd.DataFrame({"city": ["A", "A", "A", "B", "B", "B"],
+                   "rent": [500, np.nan, 700, 1500, 1700, np.nan]})
+df["rent_missing"] = df["rent"].isna()
+df["rent"] = df["rent"].fillna(df.groupby("city")["rent"].transform("median"))
+print("P4", df["rent"].tolist(), df["rent_missing"].sum())
+
+# P5 three date formats in one column
+d = pd.to_datetime(pd.Series(["2026-11-02", "03/11/2026", "Nov 4, 2026"]),
+                   format="mixed", dayfirst=True)
+print("P5", d.dt.strftime("%Y-%m-%d").tolist())`;
+const CL_OUT_PRACTICE = `P1 0 2
+P2 [1299.0, 45.0, nan, 12.5]
+P3 9.375 16.375 [102]
+P4 [500.0, 600.0, 700.0, 1500.0, 1700.0, 1600.0] 2
+P5 ['2026-02-11', '2026-11-03', '2026-11-04']`;
+
 const parts: [string, string][] = [
   ['# load the raw file: no error, but the sums are wrong', PY_LOAD],
   ['# inspect first: info, value_counts, describe', PY_LOOK],
@@ -266,9 +352,11 @@ const parts: [string, string][] = [
   ['# rules: impossible values become NaN', PY_RULES],
   ['# outliers: the IQR rule (and the z-score)', PY_OUTL],
   ['# missing values: drop the label, fill the features', PY_MISS],
+  ['# why is it missing? MCAR, MAR, MNAR', PY_WHY],
   ['# clean the review text for NLP', PY_TEXT],
   ['# one reproducible function, with a log', PY_RUN],
   ['# before / after checks, then save', PY_CHECK],
+  ['# practice: five small exercises', CL_PY_PRACTICE],
 ];
 const code = parts.map(([h, s]) => `${h}\n${s}`).join('\n\n');
 /** Code-panel lines of part k (its comment line and its snippet). */
@@ -648,6 +736,48 @@ export const lesson: Lesson = {
     },
   },
   {
+    label: 'Why missing?',
+    title: 'Why is it missing? MCAR, MAR and MNAR',
+    kind: 'Concept',
+    body: [
+      'Before you drop or fill, ask <strong>why</strong> the values are missing, because the answer decides whether the data you have left still looks like the truth. Statisticians name three cases.',
+      '<strong>MCAR</strong>, missing completely at random: a form crashed now and then. The values left are a fair sample. <strong>MAR</strong>, missing at random given another column: young people skip the income question more, and you do have their age. <strong>MNAR</strong>, missing not at random: high earners hide their income, so the missingness depends on the missing value itself.',
+      'The script made 1,000 people with a true mean income of 43,609 and hid values in each of the three ways. MCAR barely moved the mean (43,670). MAR pushed it up to 47,558 because the young, lower earners were missing. MNAR pulled it down to 35,729. One median for everyone kept the MAR error (47,728); a median per age band fixed most of it (43,873).',
+    ],
+    example: { title: 'Read the output', steps: [
+      'True mean: <strong>43,609</strong>.',
+      'MCAR, 323 missing → 43,670: off by 61, harmless.',
+      'MAR, 181 missing → 47,558: too high. Filling with the median of the same age band → 43,873.',
+      'MNAR, 297 missing → 35,729: too low, and no other column can fully fix it. Keep a missing flag and say so in your report.',
+    ] },
+    note: { title: 'In AI', text: 'A missing value is often a signal: a blank “company” field may mean a student, a skipped medical test may mean the doctor saw no need. Add a was-missing flag column so the model can use that, and fill inside groups when another column explains the gaps.' },
+    plain: [
+      { term: 'MCAR', means: 'Missing completely at random: the gaps have nothing to do with any value, seen or unseen.', everyday: 'A few survey pages lost in the post.', ai: 'Dropping or a simple fill is safe.' },
+      { term: 'MAR', means: 'Missing at random: the gaps depend on another column you do have.', everyday: 'Younger people skip the income question more often.', ai: 'Fill using that column, for example a median per group.' },
+      { term: 'MNAR', means: 'Missing not at random: the gaps depend on the missing value itself.', everyday: 'The richest people refuse to say what they earn.', ai: 'Any fill is biased; add a flag and collect better data if you can.' },
+      { term: 'group-wise fill', means: 'Filling a hole with the median or mean of similar rows, not of the whole column.', everyday: 'Guessing a flat’s rent from flats in the same city, not the whole country.', ai: 'groupby(...).transform("median") does it in one line.' },
+    ],
+    lines: block(8),
+    facts: [
+      { label: 'True mean', value: '43,609' },
+      { label: 'MCAR', value: '43,670', hint: 'harmless' },
+      { label: 'MAR', value: '47,558', hint: 'too high', hot: true },
+      { label: 'MNAR', value: '35,729', hint: 'too low' },
+      { label: 'MAR, filled per band', value: '43,873' },
+    ],
+    view: () => row(
+      codeBox(PY_WHY, 'python', 'why_missing.py'),
+      col(
+        output(OUT_WHY, { title: 'Output', tone: (i) => (i === 0 || i === 4 ? 'keep' : i === 1 ? '' : 'a') }),
+        table({ title: 'three reasons a value is missing', cols: ['type', 'missing because', 'what to do'], wave: true, rows: [
+          ['MCAR', 'pure chance', 'drop or simple fill'],
+          ['MAR', 'another column you have', 'fill per group, add a flag'],
+          ['MNAR', 'the value itself', 'flag it, collect more, report it'],
+        ], rowTone: (i) => (i === 2 ? 'a' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'Text for NLP',
     title: 'Cleaning text for an NLP dataset',
     kind: 'Step',
@@ -669,7 +799,7 @@ export const lesson: Lesson = {
       { term: 'normalisation', means: 'Making equal things look equal: same case, single spaces, no tags.', everyday: 'Writing every date as DD/MM/YYYY in a diary.', ai: 'Fewer surface differences, so the model sees the words that matter.' },
       { term: 'near-duplicate', means: 'Two texts that differ only in small ways, like case or punctuation.', everyday: 'The same message sent twice, once with an extra “!!”.', ai: 'Removed before training classifiers and LLMs, to avoid leakage and over-weighting.' },
     ],
-    lines: block(8),
+    lines: block(9),
     facts: [
       { label: 'Rows in', value: '9' },
       { label: 'Empty text', value: 'id 7', hint: 'dropped' },
@@ -713,7 +843,7 @@ export const lesson: Lesson = {
       { term: 'cleaning log', means: 'A record of what each step changed: rows and missing values before and after.', everyday: 'A bank statement listing every payment.', ai: 'Shows at a glance when a step suddenly removes far too much.' },
       { term: 'df.copy()', means: 'Makes a separate copy, so a step cannot change the DataFrame it was given.', everyday: 'Writing on a photocopy, not the original letter.', ai: 'Keeps the raw data untouched so you can always re-run.' },
     ],
-    lines: block(9),
+    lines: block(10),
     facts: [
       { label: 'Steps', value: '7' },
       { label: 'Rows', value: '12 → 7', hot: true },
@@ -748,7 +878,7 @@ export const lesson: Lesson = {
       { term: 'raw vs clean file', means: 'Keep the original file untouched; write the cleaned result to a new file.', everyday: 'Keep the receipt; write your totals on a separate sheet.', ai: 'You can always re-run the cleaning when you change a rule.' },
       { term: 'to_csv(index=False)', means: 'Saves the DataFrame to a CSV file, without the index numbers as an extra column.', everyday: 'Printing a table without the row numbers in the margin.', ai: 'The clean file is what the preprocessing step reads next.' },
     ],
-    lines: block(10),
+    lines: block(11),
     facts: [
       { label: 'Shape', value: '(12, 7) → (7, 8)', hot: true },
       { label: 'NaN', value: '2 → 0' },
@@ -763,6 +893,47 @@ export const lesson: Lesson = {
       table({ title: 'reviews_clean.csv', sub: '7 rows', cols: ['id', 'age', 'price', 'rating', 'text'], rows: CLEAN.map((r) => [r[0], r[2], r[3], r[4], r[5]]),
         cellTone: (i, j) => ((j === 1 && (CLEAN[i][0] === 3 || CLEAN[i][0] === 5)) || (j === 2 && CLEAN[i][0] === 8) ? 'a' : ''),
         caption: 'Amber: filled values (ages 3 and 5 also have age_missing = True). Not shown: date, country, age_missing.' }),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about cleaning data',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
+      'Interviewers often hand you a messy table and ask what you would check first. Questions 1, 5, 6 and 7 come up most, and 6 (why data is missing) separates beginners from intermediate candidates.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Do not say you would “just drop the NaNs”. Say how many rows that loses, whether the missingness is random, and what you would fill instead.' },
+    view: () => row(col(...CL_QA.slice(0, 5)), col(...CL_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise yourself before you look at the answers. They run on small tables built in the script, with pandas and NumPy; the output under the code is the script’s real output.',
+      'Exercise 5 has a trap on purpose: look closely at the first date. With dayfirst=True, pandas read 2026-11-02 as 11 February. Mixed date formats need to be parsed one known format at a time.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Predict the output before you run your code.',
+      'Write the code without looking at the solution.',
+      'Compare with the P1 to P5 lines.',
+      'Change one number or row and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Take the reviews_raw.csv file from this lesson, hide 30% of the ages in each of the three ways from step 9, and compare which fill gets closest to the true mean age.' },
+    lines: block(12),
+    view: () => row(
+      col(...CL_PRACTICE_CARDS),
+      col(
+        codeBox(CL_PY_PRACTICE, 'python', 'practice.py'),
+        output(CL_OUT_PRACTICE, { title: 'Answers', tone: () => '' }),
+      ),
     ),
   },
   ],
