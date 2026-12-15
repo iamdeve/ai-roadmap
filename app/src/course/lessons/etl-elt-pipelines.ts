@@ -6,7 +6,8 @@
 // Drawn as flat 2D diagrams: the source files, the tables before and after,
 // the flow of tasks, and the exact output. Every output below was printed by
 // Python 3.11.4 with pandas 2.0.3 and SQLite 3.42 (run, not typed). Log times
-// are the real times of those runs.
+// are the real times of those runs. The Interview and Practice steps were
+// added later; the exercises ran on Python 3.13 with pandas 3.1 and sqlite3.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
@@ -173,7 +174,130 @@ if __name__ == "__main__":
         run()
     except Exception as e:
         log.error("FAILED: %s", e)
-        sys.exit(1)`;
+        sys.exit(1)
+
+# 11. practice: five small exercises (a separate file)
+import sqlite3
+import pandas as pd
+from graphlib import TopologicalSorter
+
+# P1 an upsert can run twice
+con = sqlite3.connect(":memory:")
+con.execute("CREATE TABLE reviews (id INTEGER PRIMARY KEY, text TEXT)")
+rows = [(1, "love it"), (2, "too slow"), (3, "fine")]
+for run in range(2):
+    con.executemany("""INSERT INTO reviews VALUES (?, ?)
+        ON CONFLICT(id) DO UPDATE SET text = excluded.text""", rows)
+print("P1", con.execute("SELECT COUNT(*) FROM reviews").fetchone()[0])
+
+# P2 only rows after the watermark
+src = pd.DataFrame({"id": [1, 2, 3, 4],
+    "updated_at": ["2026-12-01 09:00", "2026-12-01 13:00",
+                   "2026-12-01 13:05", "2026-12-02 08:30"]})
+wm = "2026-12-01 13:00"
+new = src[src["updated_at"] > wm]
+print("P2", new["id"].tolist(), new["updated_at"].max())
+
+# P3 checks that fail loudly
+df = pd.DataFrame({"id": [1, 2, 2, 4], "text": ["ok", None, "bad", "meh"],
+                   "stars": [5, 3, 9, 2]})
+problems = []
+if df["id"].duplicated().any(): problems.append("duplicate id")
+if df["text"].isna().any(): problems.append("empty text")
+if not df["stars"].between(1, 5).all(): problems.append("stars out of 1-5")
+print("P3", problems)
+
+# P4 run order of a DAG
+deps = {"transform": {"extract_web", "extract_app"},
+        "validate": {"transform"}, "load": {"validate"},
+        "train_file": {"load"}, "rag_index": {"load"}}
+order = list(TopologicalSorter(deps).static_order())
+print("P4", order.index("load") > order.index("validate"), order[-2:])
+
+# P5 backfill a day: replace its partition, do not append
+con.execute("CREATE TABLE daily (day TEXT, n INTEGER)")
+def load_day(day, n):
+    con.execute("DELETE FROM daily WHERE day = ?", (day,))
+    con.execute("INSERT INTO daily VALUES (?, ?)", (day, n))
+for day, n in [("12-01", 4), ("12-02", 2), ("12-02", 3)]:
+    load_day(day, n)
+print("P5", con.execute("SELECT * FROM daily ORDER BY day").fetchall())`;
+
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const ETL_QA = [
+  card('1. What is a data pipeline?', 'Code that moves data from sources to a destination on a schedule, changing it on the way: extract, transform, load. It must be repeatable, observable through logs, and safe to rerun (step 1).'),
+  card('2. ETL or ELT?', 'ETL transforms before loading, in your own code; ELT loads raw data first and transforms inside the warehouse with SQL. ELT is common today because warehouses are cheap and fast, and keeping raw data lets you redo transforms later (step 5).'),
+  card('3. What does idempotent mean for a pipeline, and how do you get it?', 'Running it twice gives the same result as once. Use upserts on a key, or delete and reload a whole partition, never blind appends. Then retries and reruns cannot duplicate rows (step 6, practice 1 and 5).'),
+  card('4. Full load or incremental load?', 'Full reloads everything: simple, but slow as data grows. Incremental takes only rows changed since a watermark such as the last updated_at, stored after each successful run. Use a slight overlap and an upsert so late rows are not missed (step 7, practice 2).'),
+  card('5. What is a backfill?', 'Rerunning the pipeline for past dates, after a bug fix or a new column. It only works safely if each date’s load is idempotent, such as replacing that day’s partition (practice 5).'),
+  card('6. How do you catch bad data before it reaches users or a model?', 'Validation checks between transform and load: row counts, no nulls in key columns, unique ids, values in range, schema unchanged. Fail loudly and stop the load instead of writing bad rows (step 8, practice 3).'),
+  card('7. A task fails at 2 a.m. What should the pipeline do?', 'Retry transient errors (network, 429, timeouts) with backoff, log every step with counts, and when retries run out, exit with an error so the scheduler marks the run failed and alerts someone (step 9).'),
+  card('8. What is a DAG, and why do orchestrators use one?', 'A directed acyclic graph of tasks and their dependencies. The orchestrator (Airflow, Dagster, Prefect) runs tasks in a valid order, runs independent ones in parallel, retries failed ones and reruns from the failed task (step 10, practice 4).'),
+  card('9. Batch or streaming?', 'Batch runs on a schedule over a chunk of data: simple, good for training sets and daily reports. Streaming processes events as they arrive (Kafka, change data capture from a database): needed when minutes matter, such as fraud checks, but harder to run.'),
+  card('10. How do pipelines feed AI systems?', 'They build training files (such as JSONL) from clean tables, and for RAG they chunk new or changed documents, embed only those, and update the vector index, using a content hash so unchanged files are skipped (step 11).'),
+];
+
+const ETL_PRACTICE_CARDS = [
+  card('1. Upsert twice', 'Load the same 3 reviews twice with INSERT … ON CONFLICT DO UPDATE. How many rows does the table have?'),
+  card('2. Watermark', 'With the watermark 2026-12-01 13:00, which of 4 source rows does an incremental load take, and what is the new watermark?'),
+  card('3. Fail loudly', 'Check a small table for duplicate ids, empty text and stars outside 1 to 5. List every problem found.'),
+  card('4. DAG order', 'Use graphlib.TopologicalSorter on extract, transform, validate, load, train_file and rag_index. Does load come after validate, and what runs last?'),
+  card('5. Backfill', 'Load day 12-02 twice (first with 2 rows, then corrected to 3) by replacing its partition. What does the daily table hold?'),
+  card('6. Say it out loud', 'Explain to a teammate why “just rerun it” is dangerous for a pipeline that appends rows, and what you would change.', 'keep'),
+];
+
+const ETL_PY_PRACTICE = `import sqlite3
+import pandas as pd
+from graphlib import TopologicalSorter
+
+# P1 an upsert can run twice
+con = sqlite3.connect(":memory:")
+con.execute("CREATE TABLE reviews (id INTEGER PRIMARY KEY, text TEXT)")
+rows = [(1, "love it"), (2, "too slow"), (3, "fine")]
+for run in range(2):
+    con.executemany("""INSERT INTO reviews VALUES (?, ?)
+        ON CONFLICT(id) DO UPDATE SET text = excluded.text""", rows)
+print("P1", con.execute("SELECT COUNT(*) FROM reviews").fetchone()[0])
+
+# P2 only rows after the watermark
+src = pd.DataFrame({"id": [1, 2, 3, 4],
+    "updated_at": ["2026-12-01 09:00", "2026-12-01 13:00",
+                   "2026-12-01 13:05", "2026-12-02 08:30"]})
+wm = "2026-12-01 13:00"
+new = src[src["updated_at"] > wm]
+print("P2", new["id"].tolist(), new["updated_at"].max())
+
+# P3 checks that fail loudly
+df = pd.DataFrame({"id": [1, 2, 2, 4], "text": ["ok", None, "bad", "meh"],
+                   "stars": [5, 3, 9, 2]})
+problems = []
+if df["id"].duplicated().any(): problems.append("duplicate id")
+if df["text"].isna().any(): problems.append("empty text")
+if not df["stars"].between(1, 5).all(): problems.append("stars out of 1-5")
+print("P3", problems)
+
+# P4 run order of a DAG
+deps = {"transform": {"extract_web", "extract_app"},
+        "validate": {"transform"}, "load": {"validate"},
+        "train_file": {"load"}, "rag_index": {"load"}}
+order = list(TopologicalSorter(deps).static_order())
+print("P4", order.index("load") > order.index("validate"), order[-2:])
+
+# P5 backfill a day: replace its partition, do not append
+con.execute("CREATE TABLE daily (day TEXT, n INTEGER)")
+def load_day(day, n):
+    con.execute("DELETE FROM daily WHERE day = ?", (day,))
+    con.execute("INSERT INTO daily VALUES (?, ?)", (day, n))
+for day, n in [("12-01", 4), ("12-02", 2), ("12-02", 3)]:
+    load_day(day, n)
+print("P5", con.execute("SELECT * FROM daily ORDER BY day").fetchall())`;
+const ETL_OUT_PRACTICE = `P1 3
+P2 [3, 4] 2026-12-02 08:30
+P3 ['duplicate id', 'empty text', 'stars out of 1-5']
+P4 True ['train_file', 'rag_index']
+P5 [('12-01', 4), ('12-02', 3)]`;
 
 // ---------------------------------------------------------------- sources and snippets (as run)
 const CSV_WEB = `id,product,text,stars,updated_at
@@ -837,6 +961,47 @@ export const lesson: Lesson = {
       col(
         codeBox(PY_CHUNK, 'python', 'ingest.py'),
         output(OUT_CHUNK, { title: 'Output', tone: (i) => (i === 4 ? 'drop' : i === 0 ? 'hot' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about data pipelines',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
+      'Data engineering and ML engineering interviews almost always ask 3 (idempotency) and 4 (incremental loads); 9 (batch vs streaming) is the usual system-design follow-up.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'When you design a pipeline out loud, say what happens on a rerun and on a failure halfway. Most designs that look fine break there.' },
+    view: () => row(col(...ETL_QA.slice(0, 5)), col(...ETL_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise yourself before you look at the answers. They use sqlite3 in memory, pandas and graphlib, all offline; the output under the code is the script’s real output.',
+      'Exercises 1 and 5 are both about reruns: an upsert keeps 3 rows after two loads, and replacing a day’s partition leaves the corrected 3, not 2 + 3.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Predict the output before you run your code.',
+      'Write the code without looking at the solution.',
+      'Compare with the P1 to P5 lines.',
+      'Change one number or row and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Add a validation step to practice 5 that refuses a day with 0 rows, and a log line with the row count per day, then backfill three days in one loop.' },
+    lines: span(code, '# 11. practice', 'print("P5"'),
+    view: () => row(
+      col(...ETL_PRACTICE_CARDS),
+      col(
+        codeBox(ETL_PY_PRACTICE, 'python', 'practice.py'),
+        output(ETL_OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 0 ? 'keep' : '') }),
       ),
     ),
   },
