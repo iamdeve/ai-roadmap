@@ -1,6 +1,8 @@
 // 03 · Scikit-learn: features and labels, the fit / predict / score API,
 // train_test_split, a first classifier, predict_proba, metrics, StandardScaler,
-// Pipeline, text as word counts, a spam classifier, cross-validation, joblib.
+// Pipeline, ColumnTransformer for mixed columns, text as word counts, a spam
+// classifier, cross-validation, joblib, data leakage, a custom transformer;
+// then ten interview questions and five practice exercises.
 //
 // Drawn as flat 2D diagrams: the data as a real table, the model's decision
 // line on a plane, the word-count matrix, the confusion matrix, the folds.
@@ -53,6 +55,51 @@ function studentPlane(o: { line: [number, number][]; title: string; ghostLine?: 
   });
 }
 
+// ---------------------------------------------------------------- practice solutions (ran with scikit-learn 1.10 on Python 3.13)
+const PY_PRACTICE = `from sklearn.datasets import make_classification
+from sklearn.dummy import DummyClassifier
+from sklearn.metrics import recall_score, balanced_accuracy_score
+from sklearn.model_selection import GridSearchCV, StratifiedKFold
+Xi, yi = make_classification(n_samples=1000, weights=[0.95],
+                             flip_y=0, random_state=0)
+Xi_tr, Xi_te, yi_tr, yi_te = train_test_split(
+    Xi, yi, test_size=0.3, stratify=yi, random_state=0)
+
+# P1: 95% accuracy that finds nothing
+dummy = DummyClassifier().fit(Xi_tr, yi_tr)
+print("P1", round(dummy.score(Xi_te, yi_te), 2),
+      recall_score(yi_te, dummy.predict(Xi_te)))
+
+# P2: class_weight="balanced" for the rare class
+for cw in [None, "balanced"]:
+    m = LogisticRegression(class_weight=cw).fit(Xi_tr, yi_tr)
+    p = m.predict(Xi_te)
+    print("P2", cw, round(recall_score(yi_te, p), 2),
+          round(balanced_accuracy_score(yi_te, p), 2))
+
+# P3: tune alpha (= 1 / C) inside the pipeline: step name + "__" + parameter
+search = GridSearchCV(
+    make_pipeline(StandardScaler(), LogisticRegression()),
+    {"logisticregression__alpha": [100, 10, 1, 0.1]},
+    cv=5, scoring="balanced_accuracy").fit(Xi_tr, yi_tr)
+print("P3", search.best_params_, round(search.best_score_, 2))
+
+# P4: a lower threshold finds more of the rare class
+proba = search.predict_proba(Xi_te)[:, 1]
+for t in [0.5, 0.2]:
+    print("P4", t, round(recall_score(yi_te, (proba >= t).astype(int)), 2))
+
+# P5: every stratified fold keeps the 95 / 5 mix
+folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=0)
+print("P5", [int(yi[te].sum()) for _, te in folds.split(Xi, yi)])`;
+const OUT_PRACTICE = `P1 0.95 0.0
+P2 None 0.8 0.9
+P2 balanced 0.93 0.95
+P3 {'logisticregression__alpha': 1} 0.82
+P4 0.5 0.8
+P4 0.2 0.93
+P5 [10, 10, 10, 10, 10]`;
+
 // ---------------------------------------------------------------- code panel
 const code = `# 1. the data: features X, label y
 import numpy as np
@@ -97,7 +144,15 @@ model = make_pipeline(StandardScaler(),
 model.fit(X_tr, y_tr)
 model.score(X_te, y_te)           # 1.0
 
-# 9. text -> word counts
+# 9. numbers and categories in one pipeline
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import OneHotEncoder
+prep = ColumnTransformer([
+    ("num", StandardScaler(), ["hours", "score"]),
+    ("cat", OneHotEncoder(handle_unknown="ignore"), ["plan"])])
+mixed = make_pipeline(prep, LogisticRegression())
+
+# 10. text -> word counts
 from sklearn.feature_extraction.text import CountVectorizer
 texts = ["win a free prize now", "free money now",
          "claim your prize", "lunch at noon",
@@ -105,23 +160,43 @@ texts = ["win a free prize now", "free money now",
 labels = [1, 1, 1, 0, 0, 0]       # 1 = spam
 counts = CountVectorizer().fit_transform(texts)  # 6 x 14
 
-# 10. a spam classifier
+# 11. a spam classifier
 from sklearn.naive_bayes import MultinomialNB
 spam = make_pipeline(CountVectorizer(), MultinomialNB())
 spam.fit(texts, labels)
 spam.predict(["free prize now"])  # array([1]): spam
 
-# 11. check with cross-validation, then save
+# 12. check with cross-validation, then save
 from sklearn.model_selection import cross_val_score
 import joblib
 cross_val_score(model, X, y, cv=4).mean()   # 0.83
 model.fit(X, y)                   # final model: all 12 rows
 joblib.dump(model, "model.joblib")
-model = joblib.load("model.joblib")`;
+model = joblib.load("model.joblib")
+
+# 13. leakage: fit every step inside the folds
+from sklearn.feature_selection import SelectKBest
+X_pick = SelectKBest(k=20).fit_transform(Xn, yn)  # ALL rows: leak
+bad = cross_val_score(LogisticRegression(), X_pick, yn, cv=5)
+pipe = make_pipeline(SelectKBest(k=20), LogisticRegression())
+good = cross_val_score(pipe, Xn, yn, cv=5)        # honest
+
+# 14. your own transformer
+from sklearn.base import BaseEstimator, TransformerMixin
+class TextStats(BaseEstimator, TransformerMixin):
+    def fit(self, X, y=None): return self
+    def transform(self, X): return [[len(t.split())] for t in X]
+stats = make_pipeline(TextStats(), LogisticRegression())
+stats.fit(texts, labels)
+
+# 15. practice: solutions
+${PY_PRACTICE}`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 // Each snippet ran after the step-1 data, the step-3 split and the step-4 fit
-// (the step-11 snippet also after the step-8 pipeline `model`).
+// (the step-12 snippet also after the step-8 pipeline `model`). The mixed
+// columns, leakage, custom transformer and practice snippets ran after the same
+// set-up with scikit-learn 1.10, NumPy 2.5 and pandas 3.1 on Python 3.13.
 const PY_SHAPE = `print(X.shape, y.shape)
 print(X[0], y[0])
 print(X[:, 0])        # column 0: hours`;
@@ -255,6 +330,103 @@ const OUT_CV = `[1.   1.   0.67 0.67] 0.83
 [1 0]`;
 
 // ---------------------------------------------------------------- text data
+const PY_CT = `import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import OneHotEncoder
+
+df = pd.DataFrame({
+    "hours": [1, 2, None, 6, 8, 3],
+    "score": [35, 50, 30, 55, 85, 75],
+    "plan":  ["free", "pro", "free", "team", "pro", "free"],
+})
+passed = [0, 0, 0, 0, 1, 1]
+prep = ColumnTransformer([
+    ("num", make_pipeline(SimpleImputer(strategy="median"),
+                          StandardScaler()), ["hours", "score"]),
+    ("cat", OneHotEncoder(handle_unknown="ignore"), ["plan"]),
+])
+mixed = make_pipeline(prep, LogisticRegression(random_state=0))
+mixed.fit(df, passed)
+print(prep.get_feature_names_out())
+print(prep.transform(df).shape)
+new = pd.DataFrame({"hours": [5], "score": [70], "plan": ["enterprise"]})
+print(prep.transform(new).round(2))
+print(mixed.predict(new))`;
+const OUT_CT = `['num__hours' 'num__score' 'cat__plan_free' 'cat__plan_pro'
+ 'cat__plan_team']
+(6, 5)
+[[0.48 0.76 0.   0.   0.  ]]
+[0]`;
+
+const PY_LEAK = `from sklearn.feature_selection import SelectKBest
+from sklearn.model_selection import cross_val_score
+noise = np.random.default_rng(0)
+Xn = noise.normal(size=(100, 5000))   # 5,000 random columns
+yn = noise.integers(0, 2, 100)        # random labels: nothing to learn
+
+# wrong: pick the 20 "best" columns using ALL rows, then cross-validate
+X_pick = SelectKBest(k=20).fit_transform(Xn, yn)
+bad = cross_val_score(LogisticRegression(), X_pick, yn, cv=5).mean()
+
+# right: the picking happens inside each training fold
+pipe = make_pipeline(SelectKBest(k=20), LogisticRegression())
+good = cross_val_score(pipe, Xn, yn, cv=5).mean()
+print(f"leaky: {bad:.2f}   honest: {good:.2f}")`;
+const OUT_LEAK = `leaky: 0.85   honest: 0.48`;
+
+const PY_CUSTOM = `from sklearn.base import BaseEstimator, TransformerMixin, clone
+
+class TextStats(BaseEstimator, TransformerMixin):
+    def __init__(self, word="free"):
+        self.word = word              # store settings as given
+    def fit(self, X, y=None):
+        return self                   # nothing to learn; return self
+    def transform(self, X):
+        return np.array([[len(t.split()), t.count(self.word)]
+                         for t in X])
+
+texts = ["win a free prize now", "free money now",
+         "claim your prize", "lunch at noon",
+         "see you at lunch", "call me now"]
+labels = [1, 1, 1, 0, 0, 0]
+stats = make_pipeline(TextStats(), LogisticRegression())
+stats.fit(texts, labels)
+print(TextStats().transform(["get free free stuff"]))
+print(stats.predict(["free stuff for you", "see you at noon"]))
+print(TextStats(word="prize").get_params())
+print(clone(TextStats(word="prize")).word)`;
+const OUT_CUSTOM = `[[4 2]]
+[1 0]
+{'word': 'prize'}
+prize`;
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const SK_QA = [
+  card('1. What is the difference between fit, transform, predict and fit_transform?', 'fit learns from data (a scaler’s means, a model’s weights). transform changes data using what was learned; predict gives answers. fit_transform does both on the same data, and you use it on training data only: on test data you call transform (steps 2, 7 and 14).'),
+  card('2. Why use a Pipeline?', 'It chains the steps into one object, so fit, cross-validation, grid search and saving all treat them together. Above all, every preparation step is refit on each training fold, which prevents leakage (steps 8 and 13).'),
+  card('3. What is data leakage? Give an example.', 'Test information reaching training. Picking features on all rows before cross-validating scored 0.85 on pure noise; inside a pipeline it was 0.48. Other examples: scaling before the split, the same user in train and test, a feature recorded after the outcome (step 13).'),
+  card('4. How do you handle numeric and categorical columns together?', 'A ColumnTransformer: numbers through an imputer and scaler, categories through OneHotEncoder(handle_unknown="ignore"), all inside one pipeline with the model. Three columns became five (step 9).'),
+  card('5. Why stratify a split?', 'So every part keeps the class mix of the whole. With 5% positives, an unlucky random split can leave a fold with almost none. Stratified folds here held exactly 10 positives each (step 3, practice 5).'),
+  card('6. Your model has 95% accuracy. Is it good?', 'Not by itself. With 95% of one class, a model that always says the majority scores 0.95 and finds none of the rare cases: recall 0.0. Look at recall, precision, F1 or balanced accuracy, and at the confusion matrix (step 6, practice 1).'),
+  card('7. How do you deal with imbalanced classes?', 'Use class_weight="balanced" (recall on the rare class rose from 0.8 to 0.93), lower the decision threshold (0.5 → 0.2 also gave 0.93), resample the data, and judge with balanced metrics. Choose using the cost of each kind of mistake (practice 2 and 4).'),
+  card('8. Why is cross-validation better than one train/test split?', 'One split depends on which rows landed where. k-fold CV trains k times on different parts and reports the mean and spread, 0.83 over 4 folds here. Use the test set once, at the end (step 12).'),
+  card('9. How do you tune a parameter inside a pipeline?', 'GridSearchCV with names made of the step name, two underscores and the parameter: logisticregression__alpha. It cross-validates every value and refits the best on all the training data (practice 3).'),
+  card('10. How do you write a custom transformer?', 'Inherit BaseEstimator and TransformerMixin; __init__ only stores settings under the same names; fit learns and returns self; transform uses only what fit learned. Then it works with pipelines, clone and grid search (step 14).'),
+];
+
+const SK_PRACTICE_CARDS = [
+  card('1. Accuracy that lies', 'Make 1,000 rows where 5% are positive with make_classification(weights=[0.95]). Score a DummyClassifier that always predicts the majority: what are its accuracy and its recall on the positives?'),
+  card('2. Balanced class weights', 'Train LogisticRegression with and without class_weight="balanced". Compare recall on the rare class and balanced accuracy.'),
+  card('3. Tune inside a pipeline', 'Grid-search the regularisation strength of the logistic regression inside a scaler + model pipeline, scoring by balanced accuracy. Which value wins?'),
+  card('4. Move the threshold', 'Using the best model’s predict_proba, compare recall on the rare class at thresholds 0.5 and 0.2.'),
+  card('5. Stratified folds', 'Split all 1,000 rows into 5 stratified folds and count the positives in each test fold.'),
+  card('6. Say it out loud', 'Explain to a junior developer why scaling all your data before cross-validation is leakage, and how a pipeline prevents it.', 'keep'),
+];
+
 const TEXTS = ['win a free prize now', 'free money now', 'claim your prize', 'lunch at noon', 'see you at lunch', 'call me now'];
 const LABELS = [1, 1, 1, 0, 0, 0];
 const VOCAB = ['at', 'call', 'claim', 'free', 'lunch', 'me', 'money', 'noon', 'now', 'prize', 'see', 'win', 'you', 'your'];
@@ -628,6 +800,50 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Mixed columns',
+    title: 'ColumnTransformer: numbers and categories in one pipeline',
+    kind: 'Concept',
+    body: [
+      'Real tables mix kinds of column. Numbers need missing values filled and a common scale; text categories like <code>plan</code> need turning into numbers. <code>ColumnTransformer</code> sends each group of columns through its own steps and glues the results side by side.',
+      'Here <code>hours</code> and <code>score</code> go through <code>SimpleImputer(strategy="median")</code> then <code>StandardScaler</code>, and <code>plan</code> goes through <code>OneHotEncoder</code>: one 0 / 1 column per plan. 3 input columns become 5: <code>get_feature_names_out()</code> lists them.',
+      '<code>handle_unknown="ignore"</code> matters in production. A new customer on the “enterprise” plan, never seen in training, gets 0 in all three plan columns instead of crashing the model.',
+    ],
+    example: { steps: [
+      'Missing hours → filled with the median of the training rows.',
+      'plan "pro" → [0, 1, 0] in plan_free, plan_pro, plan_team.',
+      'plan "enterprise" (new) → [0, 0, 0], so the prediction still runs: [0].',
+      'Wrap it with the model in make_pipeline, and fit, cross-validation and joblib treat it as one object.',
+    ] },
+    note: { title: 'In AI', text: 'Almost every tabular model in production starts with a ColumnTransformer. Because the imputer, scaler and encoder all live inside the pipeline, they learn from training data only, and the saved file carries them with the model.' },
+    plain: [
+      { term: 'ColumnTransformer', means: 'Applies different steps to different columns, then joins the results.', everyday: 'A kitchen where vegetables go to one station and meat to another, then meet on one plate.', ai: 'Prepares mixed tables (numbers, categories, text) for one model.' },
+      { term: 'SimpleImputer', means: 'Fills missing values with a statistic learned in fit, like the median.', everyday: 'Writing the class average for a missing mark.', ai: 'Lets models that cannot handle NaN train on incomplete data.' },
+      { term: 'OneHotEncoder', means: 'Turns one category column into one 0 / 1 column per category.', everyday: 'A form with a tick box for each plan.', ai: 'The standard way to feed categories to linear models.' },
+      { term: 'handle_unknown="ignore"', means: 'A category not seen in training becomes all zeros instead of an error.', everyday: 'A new product code still gets through the till as “other”.', ai: 'Keeps a deployed model running when new categories appear.' },
+    ],
+    lines: span(code, '# 9. numbers and categories', 'mixed = make_pipeline'),
+    facts: [
+      { label: 'Input columns', value: '3' },
+      { label: 'Output columns', value: '5', hot: true },
+      { label: 'Unknown plan', value: '[0 0 0]', hint: 'no crash' },
+    ],
+    view: () => col(
+      row(
+        table({ title: 'df', sub: '3 mixed columns', cols: ['hours', 'score', 'plan'], wave: true,
+          rows: [[1, 35, 'free'], [2, 50, 'pro'], ['NaN', 30, 'free'], [6, 55, 'team'], [8, 85, 'pro'], [3, 75, 'free']],
+          cellTone: (i, j) => (i === 2 && j === 0 ? 'null' : j === 2 ? 'a' : '') }),
+        arrow('ColumnTransformer'),
+        table({ title: 'what goes where', cols: ['columns', 'steps', 'out'], wave: true,
+          rows: [['hours, score', 'median fill → scale', '2 columns'], ['plan', 'one-hot', '3 columns']],
+          rowTone: (i) => (i === 0 ? 'b' : 'a') }),
+      ),
+      row(
+        codeBox(PY_CT, 'python', 'mixed.py'),
+        output(OUT_CT, { title: 'Output', tone: (i) => (i < 2 ? 'hot' : i === 3 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'Text → counts',
     title: 'Text to numbers: CountVectorizer',
     kind: 'Step',
@@ -649,7 +865,7 @@ export const lesson: Lesson = {
       { term: 'bag of words', means: 'A text as word counts only; word order is lost.', everyday: 'Tipping a sentence’s words into a bag and counting them.', ai: '“dog bites man” and “man bites dog” look the same: a known limit.' },
       { term: 'sparse matrix', means: 'A table stored as only its non-zero cells, to save memory.', everyday: 'Writing down only the seats that are taken in a big hall.', ai: 'A real vocabulary has 50,000 columns, nearly all 0 for one email.' },
     ],
-    lines: span(code, '# 9. text', 'counts = CountVectorizer()'),
+    lines: span(code, '# 10. text', 'counts = CountVectorizer()'),
     facts: [
       { label: 'Texts', value: '6' },
       { label: 'Vocabulary', value: '14 words', hot: true },
@@ -688,7 +904,7 @@ export const lesson: Lesson = {
       { term: 'TF-IDF', means: 'Term frequency × inverse document frequency: a word’s count, weighted up if rare, down if common.', everyday: '“the” tells you nothing; “refund” tells you a lot.', ai: 'Used for search ranking and text features; the idea behind keyword search in RAG.' },
       { term: 'ham', means: 'A normal, wanted message: the opposite of spam.', everyday: 'Letters from friends versus junk mail.', ai: 'The usual name for class 0 in spam datasets.' },
     ],
-    lines: span(code, '# 10. a spam classifier', 'spam.predict'),
+    lines: span(code, '# 11. a spam classifier', 'spam.predict'),
     facts: [
       { label: '“free prize now”', value: 'spam · 0.93', hot: true },
       { label: '“lunch now?”', value: 'ham · 0.33' },
@@ -736,7 +952,7 @@ export const lesson: Lesson = {
       { term: 'fold', means: 'One of the k equal parts the rows are cut into.', everyday: 'One slice of a cake cut into 4.', ai: 'cv=5 or cv=10 are common choices.' },
       { term: 'joblib dump / load', means: 'Save a Python object (here a fitted model) to a file, and read it back later.', everyday: 'Saving a game, then loading it tomorrow right where you left off.', ai: 'Train once in a notebook, then load in an API that serves predictions.' },
     ],
-    lines: span(code, '# 11. check', 'model = joblib.load'),
+    lines: span(code, '# 12. check', 'model = joblib.load'),
     facts: [
       { label: 'Fold scores', value: '1.0 · 1.0 · 0.67 · 0.67' },
       { label: 'Mean', value: '0.83', hot: true },
@@ -757,6 +973,122 @@ export const lesson: Lesson = {
         ),
       );
     },
+  },
+  {
+    label: 'Leakage',
+    title: 'Data leakage: a great score from pure noise',
+    kind: 'Why it matters',
+    body: [
+      '<strong>Leakage</strong> means information from the test rows sneaks into training, so the score looks better than the model will ever be. The most common cause is fitting a preparation step, like feature selection or a scaler, on <strong>all</strong> the data before splitting or cross-validating.',
+      'The proof: 100 rows of 5,000 <strong>random</strong> columns with <strong>random</strong> labels, so there is nothing to learn and an honest score is about 0.5. Picking the 20 columns that best match the labels using all 100 rows, then cross-validating, scores <strong>0.85</strong>. The columns were chosen by peeking at the test folds’ labels.',
+      'Put the selection inside a pipeline and <code>cross_val_score</code> refits it on each training fold only. The score drops to <strong>0.48</strong>, the truth.',
+    ],
+    example: { steps: [
+      'Data: 100 × 5,000 random numbers, labels from a coin flip.',
+      'Leaky: SelectKBest on all rows → CV accuracy <strong>0.85</strong>.',
+      'Honest: SelectKBest inside the pipeline → CV accuracy <strong>0.48</strong>.',
+      'Same model, same data. The only change is where fit happens.',
+    ] },
+    note: { title: 'In AI', text: 'Other leaks look different but work the same way: the same customer in train and test, a feature recorded after the outcome (like “refund issued” when predicting complaints), or shuffling a time series so the model sees the future. Ask “would I have this at prediction time?” for every feature.' },
+    plain: [
+      { term: 'data leakage', means: 'Test information reaching the model during training, so scores are too good.', everyday: 'Seeing the exam questions while revising.', ai: 'The most common reason a model that scored 95% fails in production.' },
+      { term: 'SelectKBest', means: 'Keeps the k columns that score best against the label in a simple test.', everyday: 'Short-listing the 20 candidates with the best CVs.', ai: 'A quick way to cut thousands of features down; it must be fit on training data only.' },
+      { term: 'fit inside the fold', means: 'Each cross-validation round fits every step on that round’s training part only.', everyday: 'Each mock exam is marked without seeing that paper’s answers first.', ai: 'Pipelines do this for you, which is their main job.' },
+    ],
+    lines: span(code, '# 13. leakage', 'good = cross_val_score'),
+    facts: [
+      { label: 'Data', value: 'pure noise' },
+      { label: 'Leaky CV', value: '0.85', hint: 'a lie', hot: true },
+      { label: 'Honest CV', value: '0.48' },
+    ],
+    view: () => row(
+      col(
+        table({ title: 'same model, same noise', cols: ['where SelectKBest is fit', 'CV accuracy'], wave: true,
+          rows: [['all 100 rows, before CV', '0.85'], ['inside each training fold', '0.48']],
+          rowTone: (i) => (i === 0 ? 'drop' : 'keep'),
+          check: { head: '', cell: (i) => (i === 0 ? bar(0.85, '', 'drop') : bar(0.48, '', 'keep')) } }),
+        callout('Random labels can only be guessed about half the time. Any score far above 0.5 here is leakage.', 'drop'),
+      ),
+      col(
+        codeBox(PY_LEAK, 'python', 'leak.py'),
+        output(OUT_LEAK, { title: 'Output', tone: () => 'hot' }),
+      ),
+    ),
+  },
+  {
+    label: 'Own transformer',
+    title: 'Write your own transformer',
+    kind: 'Step',
+    body: [
+      'Any class with <code>fit</code> and <code>transform</code> can sit in a pipeline. Inherit from <code>BaseEstimator</code> and <code>TransformerMixin</code> and you get <code>fit_transform</code>, <code>get_params</code> and <code>set_params</code> for free, so grid search and <code>clone</code> work too.',
+      'Three rules make it behave: <code>__init__</code> only stores its settings under the same names (here <code>word</code>); <code>fit</code> learns what it needs and <strong>returns self</strong>; <code>transform</code> uses only what <code>fit</code> learned. <code>TextStats</code> learns nothing, so its fit just returns self.',
+      'It turns each text into 2 numbers: word count and how often “free” appears. “get free free stuff” → [4, 2]. Inside a pipeline with a classifier it labels “free stuff for you” as spam and “see you at noon” as not spam.',
+    ],
+    example: { steps: [
+      '"get free free stuff" → 4 words, "free" twice → [[4 2]].',
+      'Pipeline predictions: [1 0].',
+      'TextStats(word="prize").get_params() → {\'word\': \'prize\'}: read from __init__.',
+      'clone(…) makes a fresh, unfitted copy with the same settings, which is what cross-validation does for each fold.',
+    ] },
+    note: { title: 'In AI', text: 'Custom transformers are how teams package their own cleaning and feature code, so training and serving run exactly the same steps. If __init__ changes or renames a setting, get_params breaks and grid search quietly tunes the wrong thing.' },
+    plain: [
+      { term: 'BaseEstimator', means: 'A base class that reads settings from __init__ to give get_params and set_params.', everyday: 'A standard form layout every office can read.', ai: 'Lets GridSearchCV set step__word on your own class.' },
+      { term: 'TransformerMixin', means: 'Adds fit_transform, which calls fit then transform.', everyday: 'A combo button that does two steps in one press.', ai: 'Pipelines call fit_transform on every step except the last.' },
+      { term: 'clone', means: 'A new, unfitted copy of an estimator with the same settings.', everyday: 'A blank copy of a filled-in form, with the same questions.', ai: 'Cross-validation clones the pipeline so each fold starts fresh.' },
+    ],
+    lines: span(code, '# 14. your own transformer', 'stats.fit(texts'),
+    facts: [
+      { label: 'fit returns', value: 'self', hot: true },
+      { label: '"get free free stuff"', value: '[4 2]' },
+      { label: 'Predictions', value: '[1 0]' },
+    ],
+    view: () => row(
+      codeBox(PY_CUSTOM, 'python', 'text_stats.py'),
+      col(
+        table({ title: 'the contract', cols: ['method', 'must'], wave: true,
+          rows: [['__init__', 'store settings, same names, nothing else'], ['fit(X, y)', 'learn from X, return self'], ['transform(X)', 'use only what fit learned'], ['get_params', 'free from BaseEstimator']],
+          rowTone: (i) => (i === 1 ? 'hot' : '') }),
+        output(OUT_CUSTOM, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about scikit-learn',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise whose output proves it.',
+      'The most asked are 1 (fit versus transform), 3 (leakage), 6 (when 95% accuracy is bad) and 7 (imbalanced classes). Many interviews also hand you a notebook and ask you to find the leak: look for anything fit before the split.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a value from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Newer scikit-learn (1.10) is renaming LogisticRegression’s C to alpha, with alpha = 1 / C, so a bigger alpha means a simpler model. Most tutorials and interviewers still say C; know both and say which you mean.' },
+    view: () => row(col(...SK_QA.slice(0, 5)), col(...SK_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise in your own editor before you look at the output. All five use the same 1,000 rows with 5% positives, split 70 / 30 with stratify. The answers were printed by running the solutions (the last part of the code panel) with scikit-learn 1.10 on Python 3.13.',
+      'Exercises 1, 2 and 4 tell one story: accuracy hid a useless model, and two simple fixes, class weights or a lower threshold, raised recall on the rare class from 0.8 to 0.93.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Write the code without looking at the solution.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing, like the weights or the threshold, and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Plot precision and recall against the threshold with precision_recall_curve, and pick the threshold that keeps precision above 0.8 with the highest recall.' },
+    lines: span(code, '# 15. practice', 'print("P5"'),
+    view: () => row(
+      col(...SK_PRACTICE_CARDS),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 0 ? 'drop' : i === 2 || i === 5 ? 'keep' : '') })),
+    ),
   },
   ],
 };
