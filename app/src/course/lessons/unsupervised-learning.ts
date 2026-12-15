@@ -3,11 +3,16 @@
 // association rules, nearest neighbours), PCA in depth (variance, components,
 // iris in 2D, explained variance on digits), t-SNE, IsolationForest,
 // KernelDensity, support / confidence / lift, cosine search for RAG, and
-// self-supervised learning as how LLMs pretrain.
+// self-supervised learning as how LLMs pretrain. Also: what supervised and
+// unsupervised learning each aim at (no right answer, inertia, arbitrary group
+// numbers), ten interview questions with model answers, and five practice
+// exercises with checked answers.
 //
 // Drawn as flat 2D diagrams: the real table, the points on a plane, the
 // t-SNE map as a real matplotlib image. Every output below was printed by
-// Python 3.11 with NumPy 1.25 and scikit-learn 1.3.0 (run, not typed).
+// Python 3.11 with NumPy 1.25 and scikit-learn 1.3.0 (run, not typed); parts 12
+// and 13 were added later and printed by Python 3.13 with NumPy 2.5.5 and
+// scikit-learn 1.10.0, each run on its own.
 
 import type { Lesson } from '../types';
 import { bar, code as codeBox, col, fn, output, plane, row, table, type Tone } from '../views';
@@ -20,7 +25,7 @@ const KM_LABELS = [1, 1, 1, 1, 0, 0, 0, 0];
 const KM_CENTRES: [number, number][] = [[9.5, 87.5], [2, 22.5]];
 const kmTone = (lab: number): Tone => (lab === 1 ? 'a' : 'keep');
 
-/** Maths and physics marks of 6 students (step 3). */
+/** Maths and physics marks of 6 students (step 4). */
 const MARKS: [number, number][] = [[40, 45], [50, 55], [60, 60], [70, 70], [80, 75], [90, 85]];
 const PC1: [number, number] = [0.79, 0.61];
 const PC2: [number, number] = [0.61, -0.79];
@@ -153,6 +158,60 @@ pairs = [(words[:i], words[i])
 for ctx, target in pairs:
     print(" ".join(ctx), "->", target)
 print(len(pairs), "training pairs, 0 labels typed")`],
+  ['compare', '# 12. supervised vs unsupervised, same customers', `import numpy as np
+from sklearn.cluster import KMeans
+from sklearn.linear_model import LogisticRegression
+C = np.array([[2, 20], [3, 25], [1, 15], [2, 30],
+              [9, 80], [10, 95], [8, 85], [11, 90]])
+y = np.array([0, 0, 0, 0, 1, 1, 1, 1])  # came back? a label
+clf = LogisticRegression().fit(C, y)     # X and y
+print("supervised: accuracy vs y =", clf.score(C, y))
+for seed in [0, 1, 2, 3]:              # X only, no y
+    km = KMeans(n_clusters=2, n_init=1, random_state=seed).fit(C)
+    print("seed", seed, km.labels_, "inertia", round(km.inertia_, 1))
+for k in [1, 2, 3, 4, 8]:
+    km = KMeans(n_clusters=k, n_init=10, random_state=0).fit(C)
+    print("k =", k, "inertia", round(km.inertia_, 1))`],
+  ['practice', '# 13. practice: solutions', `# P1. inertia by hand: one group
+import numpy as np
+from sklearn.cluster import KMeans
+g1 = np.array([[2, 20], [3, 25], [1, 15], [2, 30]])
+centre = g1.mean(axis=0)
+print("P1 centre", centre, "inertia", ((g1 - centre) ** 2).sum())
+
+# P2. scaling changes the groups
+from sklearn.preprocessing import StandardScaler
+rng = np.random.default_rng(0)
+age = np.r_[rng.normal(25, 3, 50), rng.normal(55, 3, 50)]
+salary = rng.normal(60_000, 15_000, 100)      # not linked to age
+A = np.c_[age, salary]
+young = age < 40
+for name, data in [("raw   ", A), ("scaled", StandardScaler().fit_transform(A))]:
+    lab = KMeans(n_clusters=2, n_init=10, random_state=0).fit_predict(data)
+    match = max((lab == young).mean(), (lab != young).mean())
+    print("P2", name, "groups follow age:", round(float(match), 2))
+
+# P3. pick k with the silhouette score
+from sklearn.datasets import make_blobs
+from sklearn.metrics import silhouette_score
+B, _ = make_blobs(n_samples=400, centers=4, cluster_std=1.0, random_state=3)
+for k in [2, 3, 4, 5, 6]:
+    lab = KMeans(n_clusters=k, n_init=10, random_state=0).fit_predict(B)
+    print("P3 k =", k, "silhouette", round(float(silhouette_score(B, lab)), 3))
+
+# P4. how many components keep 95%?
+from sklearn.datasets import load_breast_cancer
+from sklearn.decomposition import PCA
+Xc = StandardScaler().fit_transform(load_breast_cancer().data)
+p = PCA(n_components=0.95).fit(Xc)
+print("P4", Xc.shape[1], "columns ->", p.n_components_, "components")
+
+# P5. score new payments
+from sklearn.ensemble import IsolationForest
+P = np.array([[12, 9], [15, 12], [9, 13], [14, 18], [11, 10],
+              [13, 19], [10, 12], [16, 17], [12, 14], [95, 3]])
+iso = IsolationForest(contamination=0.1, random_state=0).fit(P)
+print("P5", iso.predict([[13, 11], [100, 14], [11, 4]]))`],
 ];
 const code = parts.map(([, h, s]) => `${h}\n${s}`).join('\n\n');
 /** Code-panel lines of one part (its header and its code). */
@@ -218,6 +277,54 @@ the cat sat on -> the
 the cat sat on the -> mat
 5 training pairs, 0 labels typed`;
 
+const OUT_CMP = `supervised: accuracy vs y = 1.0
+seed 0 [1 1 1 1 0 0 0 0] inertia 257.0
+seed 1 [0 0 0 0 1 1 1 1] inertia 257.0
+seed 2 [0 0 0 0 1 1 1 1] inertia 257.0
+seed 3 [1 1 1 1 0 0 0 0] inertia 257.0
+k = 1 inertia 8819.5
+k = 2 inertia 257.0
+k = 3 inertia 153.0
+k = 4 inertia 52.0
+k = 8 inertia 0.0`;
+const OUT_PRACTICE = `P1 centre [ 2.  22.5] inertia 127.0
+P2 raw    groups follow age: 0.52
+P2 scaled groups follow age: 1.0
+P3 k = 2 silhouette 0.627
+P3 k = 3 silhouette 0.621
+P3 k = 4 silhouette 0.725
+P3 k = 5 silhouette 0.628
+P3 k = 6 silhouette 0.515
+P4 30 columns -> 10 components
+P5 [ 1 -1 -1]`;
+
+// ---------------------------------------------------------------- interview and practice cards
+/** A left-aligned card: a question or an exercise, then its answer. */
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const UL_QA = [
+  card('1. Supervised, unsupervised, self-supervised, semi-supervised?', 'Supervised learns from X with labels y. Unsupervised gets only X and finds structure. Self-supervised makes labels from the data itself (next word, step 12). Semi-supervised uses a few labels plus many unlabelled rows. Reinforcement learns from rewards.'),
+  card('2. What does KMeans do, and what does it minimise?', 'Place k centres, give each row to its nearest centre, move each centre to the mean of its rows, repeat until nothing changes. It minimises inertia, the squared distance from rows to their centres (257.0 for the customers, step 3).'),
+  card('3. How do you choose k?', 'Inertia always falls as k grows (0.0 at k = 8), so look for the elbow where it stops dropping fast, or take the k with the best silhouette score, then check the groups make sense for the business. Practice 3: silhouette peaks at 0.725 for k = 4.'),
+  card('4. Why scale features before KMeans or PCA?', 'Both use distances or variance, so a column in big units wins. Practice 2: with salary in dollars, KMeans ignored age (52% match); after StandardScaler it found the age groups (100%).'),
+  card('5. How do you evaluate a clustering with no labels?', 'Internal scores (inertia, silhouette), stability across seeds and samples, a human reading examples from each group, and whether the groups help the real task (better targeting, faster triage). Accuracy only if you have labels to compare.'),
+  card('6. When does KMeans fail, and what else can you use?', 'It assumes round, similar-sized groups, needs k, and is pulled by outliers and by its starting centres (hence n_init). For odd shapes and noise use DBSCAN; for a tree of groups, hierarchical clustering; for soft membership, a Gaussian mixture.'),
+  card('7. What does PCA do? What is explained variance?', 'It finds new axes along which the data spreads most, ordered by spread, and keeps the first few. Explained variance ratio is the share of total spread each axis keeps: 0.998 for the marks (step 4); 21 of 64 axes keep 90% of digits (step 6).'),
+  card('8. PCA or t-SNE / UMAP?', 'PCA is linear, fast, keeps the big picture and can transform new rows, so it is fine as model input. t-SNE and UMAP bend space to keep neighbours together: good for a picture (0.976 vs 0.603 kNN score, step 7), but sizes and gaps between islands mean little.'),
+  card('9. How do you find anomalies without labelled fraud?', 'Model what normal looks like and flag what does not fit: z-scores for one column, IsolationForest (odd points are isolated by fewer random splits), or low density. contamination sets the share you expect to flag (0.1, step 8).'),
+  card('10. Where does unsupervised learning show up in LLM apps?', 'RAG retrieval is embeddings plus nearest neighbours, no labels (step 11). Clustering groups user questions or tickets into topics and removes near-duplicates. LLM pretraining is self-supervised next-token prediction.'),
+];
+
+const UL_PRACTICE = [
+  card('1. Inertia by hand', 'Rows (2, 20), (3, 25), (1, 15), (2, 30) form one group. Find the centre and the group’s inertia without code.'),
+  card('2. Does scaling matter?', '100 people: age in two clear groups (25 and 55), salary random around $60,000. Run KMeans(k=2) on the raw columns and on scaled columns. How often do the groups follow age?'),
+  card('3. Pick k with the silhouette', 'make_blobs with 400 points and 4 centres (random_state 3). Compute the silhouette score for k = 2 to 6. Which k wins?'),
+  card('4. How many components?', 'Breast cancer data (30 columns), scaled. How many PCA components keep 95% of the variance?'),
+  card('5. Score new payments', 'Fit IsolationForest on the 10 payments of step 8. Are ($13, 11 am), ($100, 2 pm) and ($11, 4 am) normal (1) or odd (−1)? Why might the third one be flagged?'),
+  card('6. Say it out loud', 'Explain to a friend, with the shop customers, why a clustering has no accuracy score, and what you check instead.', 'keep'),
+];
+
 // ---------------------------------------------------------------- views
 /** A real chart image made by matplotlib, on a white card so it reads in both themes. */
 const chart = (file: string, alt: string, w: number, caption?: string) => `<figure class="plane" style="margin:0;max-width:100%">
@@ -276,7 +383,7 @@ export const lesson: Lesson = {
         ['density estimation', 'how common is this value?', 'KernelDensity'],
         ['association rules', 'what goes together?', 'counting'],
         ['nearest neighbours', 'what is most similar?', 'NearestNeighbors'],
-      ], colTone: (j) => (j === 0 ? 'hot' : ''), wave: true, caption: 'Self-supervised learning (step 11) makes its own labels from unlabelled data; LLMs pretrain that way.' }),
+      ], colTone: (j) => (j === 0 ? 'hot' : ''), wave: true, caption: 'Self-supervised learning (step 12) makes its own labels from unlabelled data; LLMs pretrain that way.' }),
     ),
   },
   {
@@ -316,6 +423,41 @@ export const lesson: Lesson = {
         ],
         caption: 'Amber = group 1, green = group 0. The algorithm never saw a colour.' }),
       col(codeBox(src('km'), 'python', 'cluster.py'), output(OUT_KM, { title: 'Output', tone: (i) => (i === 0 ? 'hot' : '') })),
+    ),
+  },
+  {
+    label: 'No right answer',
+    title: 'Supervised vs unsupervised: what is each one aiming at?',
+    kind: 'Concept',
+    body: [
+      'A common mix-up: unsupervised learning is <em>not</em> tuning a model toward a correct answer. There is no answer to aim at. A supervised model is scored against <code>y</code>: give the same 8 customers a “came back next month?” label and logistic regression gets accuracy <strong>1.0</strong> against it. KMeans never sees <code>y</code>. What it makes as small as it can is <strong>inertia</strong>: the sum of squared distances from each row to its own centre (<strong>257.0</strong> here).',
+      'So the result has no “right” numbering. Run KMeans with four different seeds and the same two groups come out, but called <code>[1 1 1 1 0 0 0 0]</code> in one run and <code>[0 0 0 0 1 1 1 1]</code> in another. Group numbers are only names.',
+      'And inertia alone cannot choose the number of groups: it always falls as k grows, down to <strong>0.0</strong> at k = 8, one customer per group. Choosing k needs another tool (the elbow, the silhouette score, or what the business can use), covered in the Clustering lesson.',
+    ],
+    example: { title: 'Check the inertia by hand', steps: [
+      'Group of rows 0–3, centre (2, 22.5). Squared distances: (0 + 6.25), (1 + 6.25), (1 + 56.25), (0 + 56.25) = 6.25 + 7.25 + 57.25 + 56.25 = <strong>127</strong>.',
+      'Group of rows 4–7, centre (9.5, 87.5): 56.5 + 56.5 + 8.5 + 8.5 = <strong>130</strong>.',
+      'Total 127 + 130 = <strong>257</strong>, as printed. KMeans moved the centres until no other split made this smaller.',
+    ] },
+    note: { title: 'Interview', text: 'Asked “how accurate is your clustering?”, say: there is no accuracy without labels. You check how tight and well separated the groups are (inertia, silhouette), whether they stay the same across seeds, and whether they help the real task.' },
+    plain: [
+      { term: 'objective', means: 'The number a training run tries to make as small (or large) as it can.', everyday: 'The score a game counts, which tells you what “winning” means.', ai: 'Supervised: error against y. KMeans: inertia. LLM pretraining: next-token loss.' },
+      { term: 'inertia', means: 'Sum of squared distances from each row to its cluster’s centre.', everyday: 'How far, in total, everyone stands from the middle of their circle.', ai: 'km.inertia_; smaller = tighter groups, but k = n gives 0.' },
+      { term: 'ground truth', means: 'The real, correct answer for an example, when one exists.', everyday: 'The answer key.', ai: 'Supervised data has it; unsupervised data does not.' },
+    ],
+    lines: linesOf('compare'),
+    facts: [
+      { label: 'Supervised', value: 'accuracy 1.0', hint: 'scored against y' },
+      { label: 'KMeans sees y', value: 'never', hot: true },
+      { label: 'Inertia, k = 2', value: '257.0' },
+      { label: 'Inertia, k = 8', value: '0.0', hint: 'one row per group' },
+    ],
+    view: () => row(
+      table({ title: 'same 8 customers, two ways', cols: ['supervised', 'unsupervised'], rows: [
+        ['X and y', 'X only'], ['fit(X, y)', 'fit(X)'], ['error against y', 'inertia (spread in groups)'],
+        ['accuracy vs y: 1.0', 'no score against a truth'], ['yes: the label', 'no: you judge the groups'],
+      ], lead: (i) => ['gets', 'call', 'makes small', 'scored by', 'right answer?'][i], colTone: (j) => (j === 0 ? 'a' : 'keep') }),
+      col(codeBox(src('compare'), 'python', 'two_ways.py'), output(OUT_CMP, { title: 'Output', tone: (i) => (i === 0 ? 'a' : i === 1 || i === 2 ? 'hot' : i === 9 ? 'drop' : '') })),
     ),
   },
   {
@@ -660,6 +802,44 @@ export const lesson: Lesson = {
         ['suggest items bought together', 'association rules'],
         ['learn from raw text with no labels', 'self-supervised'],
       ], colTone: (j) => (j === 1 ? 'hot' : ''), wave: true }),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about unsupervised learning',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'Questions 1, 3 and 5 test the idea from step 3: with no labels there is no correct answer to tune toward, so you need other ways to judge the result.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Never say a clustering “got 90% accuracy” unless you had labels to compare with, and then say so. Interviewers listen for whether you know where the labels came from.' },
+    view: () => row(col(...UL_QA.slice(0, 5)), col(...UL_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise before you look at the output. The answers were printed by running the solutions (part 13 of the code panel); they run on their own.',
+      'Exercise 2 is the one to remember: on raw numbers, salary (tens of thousands) drowns out age, and KMeans’ groups match the two age groups only 52% of the time, a coin flip. After scaling they match 100%.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Work it out by hand or write the code yourself.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing (k, the seed, the scaler) and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Run DBSCAN on sklearn’s make_moons and compare with KMeans(k=2): which one follows the two moons, and why? Then embed 20 short sentences with any embedding model and cluster them into topics.' },
+    lines: linesOf('practice'),
+    view: () => row(
+      col(...UL_PRACTICE),
+      col(codeBox(src('practice'), 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 1 ? 'drop' : i === 2 || i === 5 ? 'keep' : '') })),
     ),
   },
   ],
