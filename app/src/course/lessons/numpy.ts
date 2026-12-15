@@ -1,15 +1,50 @@
 // 03 · NumPy: array vs list, dtype, shape and reshape, axis, indexing and
-// slicing, boolean masks, broadcasting, vectorization, random with a seed,
-// and two AI finishes: embedding similarity and softmax over a batch.
+// slicing, views and copies, boolean masks, matrix product, stacking and
+// sorting, broadcasting, vectorization, random with a seed, floats and NaN,
+// two AI finishes (embedding similarity, softmax over a batch), then ten
+// interview questions and five practice exercises.
 //
 // Drawn as flat 2D diagrams: an array is a row of boxes with its indexes, a
 // 2D array is a grid with row and column numbers, broadcasting is drawn cell
 // by cell. Every output below was printed by NumPy 1.25.2 on Python 3.11
-// (run, not typed). The timing step is one run on an Intel Core i7 Mac.
+// (run, not typed); the views, sorting, floats and practice parts ran on
+// NumPy 2.5 with Python 3.13. The timing step is one run on an Intel Core i7 Mac.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
 import { arrow, bar, callout, cells, code as codeBox, col, output, row, table, type Tone } from '../views';
+
+// ---------------------------------------------------------------- practice solutions (ran with NumPy 2.5 on Python 3.13)
+const PY_PRACTICE = `# P1: standardise each column to mean 0, std 1
+X = np.array([[1.0, 200.0], [2.0, 300.0], [3.0, 400.0]])
+Z = (X - X.mean(axis=0)) / X.std(axis=0)
+print("P1", Z.mean(axis=0).round(6), Z.std(axis=0))
+
+# P2: one-hot labels, and back again
+y = np.array([2, 0, 1, 2])
+Y = np.eye(3, dtype=int)[y]
+print("P2", Y.tolist(), Y.argmax(axis=1))
+
+# P3: every distance between 3 points and 2 centres
+P = np.array([[0, 0], [3, 4], [6, 8]])
+C = np.array([[0, 0], [6, 8]])
+D = np.sqrt(((P[:, None, :] - C[None, :, :]) ** 2).sum(axis=2))
+print("P3", D.shape, D.tolist(), D.argmin(axis=1))
+
+# P4: top 3 scores, best first
+s = np.array([0.2, 0.95, 0.4, 0.88, 0.1, 0.67])
+top = np.argsort(s)[::-1][:3]
+print("P4", top, s[top])
+
+# P5: moving average over 3 days, no loop
+v = np.array([10, 20, 30, 40, 50])
+c = np.cumsum(np.insert(v, 0, 0))
+print("P5", (c[3:] - c[:-3]) / 3, np.convolve(v, np.ones(3) / 3, mode="valid"))`;
+const OUT_PRACTICE = `P1 [0. 0.] [1. 1.]
+P2 [[0, 0, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1]] [2 0 1 2]
+P3 (3, 2) [[0.0, 10.0], [5.0, 5.0], [10.0, 0.0]] [0 0 1]
+P4 [1 3 5] [0.95 0.88 0.67]
+P5 [20. 30. 40.] [20. 30. 40.]`;
 
 // ---------------------------------------------------------------- code panel
 const code = `import numpy as np
@@ -42,10 +77,23 @@ X[2, 1]                    # row 2, column 1 → 5
 X[:, 1]                    # column 1 → [0 2 5]
 X[0:2, 1:3]                # rows 0-1, columns 1-2
 
+# views and copies
+v = x[2:5]                 # slice: a view, same memory
+v[0] = 99                  # x[2] is now 99 too
+f = x[[2, 3]]              # fancy index: a copy
+c = x[2:5].copy()          # your own copy
+
 # boolean masks: keep what passes
 probs = np.array([0.92, 0.41, 0.77, 0.15, 0.68])
 mask = probs > 0.5
 probs[mask]                # [0.92 0.77 0.68]
+
+# matmul, stack, sort, where
+A = np.array([[1, 2], [3, 4]]); B = A * 10
+A @ B                      # matrix product; A * B: entry by entry
+np.stack([A, B])           # new axis in front: (2, 2, 2)
+order = np.argsort(probs)[::-1]    # best first
+np.where(probs > 0.5, "pos", "neg")
 
 # broadcasting: shapes stretch to fit
 col = np.array([[0], [10], [20]])   # (3, 1)
@@ -62,6 +110,11 @@ rng = np.random.default_rng(42)
 rng.random(3)              # same 3 numbers every run
 idx = rng.permutation(6)   # shuffled row order
 
+# floats, NaN and overflow
+np.isclose(0.1 + 0.2, 0.3)       # True; == says False
+np.nanmean([1.0, np.nan, 3.0])   # 2.0: skips NaN
+np.log(np.clip(probs, 1e-7, 1))  # never log(0) = -inf
+
 # embeddings → similarity matrix
 E = np.array([[0.9, 0.4, 0.1],   # cat
               [0.8, 0.5, 0.2],   # kitten
@@ -75,7 +128,10 @@ S = U @ U.T                # (4, 4): every pair
 logits = np.array([[2.0, 1.0, 0.1],
                    [0.5, 0.5, 3.0]])
 z = logits - logits.max(axis=1, keepdims=True)
-p = np.exp(z) / np.exp(z).sum(axis=1, keepdims=True)`;
+p = np.exp(z) / np.exp(z).sum(axis=1, keepdims=True)
+
+# practice: solutions (each runs on its own)
+${PY_PRACTICE}`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 const PY_ARR = `nums = [1, 2, 3]
@@ -148,6 +204,28 @@ const OUT_INDEX = `5
  [2 0]]
 2`;
 
+const PY_VIEW = `a = np.arange(6)
+s = a[1:4]                 # slice: a view
+s[0] = 99
+print(a)
+print(np.shares_memory(a, s))
+f = a[[1, 2]]              # fancy index: a copy
+f[0] = -1
+print(a)
+c = a[1:4].copy()          # ask for a copy
+c[0] = 0
+print(a[1], c[0])
+M = a.reshape(2, 3)        # reshape: usually a view
+M[0, 0] = 7
+print(a[0], M.base is a)
+print(M.T.flags["C_CONTIGUOUS"], np.ascontiguousarray(M.T).flags["C_CONTIGUOUS"])`;
+const OUT_VIEW = `[ 0 99  2  3  4  5]
+True
+[ 0 99  2  3  4  5]
+99 0
+7 True
+False True`;
+
 const PY_MASK = `probs = np.array([0.92, 0.41, 0.77, 0.15, 0.68])
 mask = probs > 0.5
 print(mask)
@@ -162,6 +240,33 @@ const OUT_MASK = `[ True False  True False  True]
 3
 ['neg' 'neg']
 [0.92 0.   0.77 0.   0.68]`;
+
+const PY_SORT = `A = np.array([[1, 2], [3, 4]])
+B = np.array([[10, 20], [30, 40]])
+print(A * B)               # entry by entry
+print(A @ B)               # matrix product
+print(np.concatenate([A, B]).shape, np.concatenate([A, B], axis=1).shape)
+print(np.stack([A, B]).shape)
+scores = np.array([0.3, 0.9, 0.1, 0.7, 0.5])
+order = np.argsort(scores)[::-1]
+print(order, scores[order])
+top2 = np.argpartition(scores, -2)[-2:]
+print(sorted(top2.tolist()))
+print(np.where(scores > 0.4, "keep", "drop"))
+print(np.where(scores > 0.4)[0])
+vals, counts = np.unique(["cat", "dog", "cat", "cat"], return_counts=True)
+print(vals, counts)`;
+const OUT_SORT = `[[ 10  40]
+ [ 90 160]]
+[[ 70 100]
+ [150 220]]
+(4, 2) (2, 4)
+(2, 2, 2)
+[1 3 4 0 2] [0.9 0.7 0.5 0.3 0.1]
+[1, 3]
+['drop' 'keep' 'drop' 'keep' 'keep']
+[1 3 4]
+['cat' 'dog'] [3 1]`;
 
 const PY_BCAST = `col = np.array([[0], [10], [20]])   # (3, 1)
 row = np.array([1, 2, 3])           # (3,)
@@ -217,6 +322,28 @@ const OUT_RAND = `[0.77395605 0.43887844 0.85859792]
  [-0.085  0.088  0.078]]
 [0 3 4 2 1 5] [0 3 4 2] [1 5]`;
 
+const PY_FLOAT = `print(0.1 + 0.2 == 0.3)
+print(np.isclose(0.1 + 0.2, 0.3))
+x = np.array([1.0, np.nan, 3.0])
+print(x.mean(), np.nanmean(x))
+print(np.nan == np.nan, np.isnan(x))
+print(np.array([127], dtype=np.int8) + 1)
+print(int(np.float32(16_777_217)), int(np.float64(16_777_217)))
+with np.errstate(divide="ignore", over="ignore"):
+    print(np.log(np.array([1.0, 0.0])))
+    print(np.exp(np.float32(100)))
+p = np.array([0.9, 0.0])
+print(-np.log(np.clip(p, 1e-7, 1)).round(3))`;
+const OUT_FLOAT = `False
+True
+nan 2.0
+False [False  True False]
+[-128]
+16777216 16777217
+[  0. -inf]
+inf
+[ 0.105 16.118]`;
+
 const PY_SIM = `n = np.linalg.norm(E, axis=1, keepdims=True)
 print(n.shape, n.ravel().round(3))
 U = E / n
@@ -250,6 +377,32 @@ const OUT_SOFT = `[[ 0.  -1.  -1.9]
  [0.071 0.071 0.859]]
 [1. 1.]
 [0 2]`;
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const NP_QA = [
+  card('1. Why is a NumPy array faster than a Python list?', 'An array stores numbers of one dtype packed side by side, and its loops run in compiled C. A list stores pointers to separate Python objects and loops in Python. Summing a million squares: 170.7 ms with a loop, 7.1 ms with NumPy (steps 1 and 10).'),
+  card('2. What are shape, ndim and size?', 'shape is the length along each axis, (3, 4); ndim is how many axes, 2; size is the total count, 12. reshape keeps the size the same, and −1 means “work this one out” (step 3).'),
+  card('3. What does axis=0 mean?', 'It is the axis that gets squashed: for a (3, 4) table, sum(axis=0) adds down the rows and gives one result per column, [5 7 4 5]; axis=1 gives one per row, [6 7 8] (step 4).'),
+  card('4. Explain the broadcasting rules.', 'Line the shapes up from the right. Each pair of sizes must be equal, or one of them must be 1 (a missing size counts as 1); the size 1 is stretched to fit. (3, 1) + (3,) → (3, 3). (3, 4) + (3,) fails because 4 and 3 differ (step 9).'),
+  card('5. View or copy?', 'Slices and usually reshape give views that share memory, so editing them edits the original; fancy indexing and masks give copies. a[1:4] changed a; a[[1, 2]] did not. Call .copy() when you need your own data (step 6).'),
+  card('6. What is the difference between * and @?', '* multiplies entry by entry and needs broadcastable shapes; @ is the matrix product and needs the inner sizes to match, (n, k) @ (k, m) → (n, m). For [[1, 2], [3, 4]] and [[10, 20], [30, 40]] the first entry is 10 with * and 70 with @ (step 8).'),
+  card('7. How do you get the top k items?', 'np.argsort(scores)[::-1][:k] sorts everything, best first. np.argpartition(scores, -k)[-k:] finds the top k without a full sort, which is faster for millions of scores, then sort just those k (step 8, practice 4).'),
+  card('8. Why subtract the max in softmax?', 'exp of a large logit overflows to inf, and inf / inf is NaN. Subtracting each row’s max makes the largest exponent exp(0) = 1 and leaves the probabilities unchanged (steps 12 and 14).'),
+  card('9. How do you handle NaN, and why does 0.1 + 0.2 != 0.3?', 'Decimals are stored approximately, so compare with np.isclose. NaN spreads through sums and means and is not equal to itself: find it with np.isnan and use np.nanmean or fill it before training (step 12).'),
+  card('10. How would you compute every pairwise distance without a loop?', 'Add a size-1 axis to each side so they broadcast: P[:, None, :] − C[None, :, :] has shape (3, 2, 2); square, sum over the last axis and take the root → a (3, 2) distance table. This is the inner loop of k-means and nearest-neighbour search (practice 3).'),
+];
+
+const NP_PRACTICE_CARDS = [
+  card('1. Standardise columns', 'X = [[1, 200], [2, 300], [3, 400]]. Scale each column to mean 0 and standard deviation 1 in one line, then check the new means and stds.'),
+  card('2. One-hot labels', 'Turn the labels [2, 0, 1, 2] into a one-hot table with 3 classes using np.eye, then turn the table back into labels.'),
+  card('3. Pairwise distances', 'Points [[0, 0], [3, 4], [6, 8]] and centres [[0, 0], [6, 8]]. Use broadcasting to get every point-to-centre distance, then each point’s nearest centre.'),
+  card('4. Top 3', 'From scores [0.2, 0.95, 0.4, 0.88, 0.1, 0.67], find the positions of the top 3, best first, and their scores.'),
+  card('5. Moving average', 'Average [10, 20, 30, 40, 50] over every window of 3 days without a Python loop, once with np.cumsum and once with np.convolve.'),
+  card('6. Say it out loud', 'Explain to a junior developer, with shapes, why (3, 1) + (3,) works but (3, 4) + (3,) fails, and how you would fix the second one.', 'keep'),
+];
 
 // ---------------------------------------------------------------- data
 const X = [[1, 0, 3, 2], [4, 2, 0, 1], [0, 5, 1, 2]];
@@ -511,6 +664,48 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Views & copies',
+    title: 'Views and copies: when a change leaks back',
+    kind: 'Concept',
+    body: [
+      'A <strong>slice</strong> such as <code>a[1:4]</code> does not copy anything. It is a <strong>view</strong>: a new window onto the same memory. Change the view and the original changes too: <code>s[0] = 99</code> turned <code>a</code> into [0 99 2 3 4 5], and <code>np.shares_memory(a, s)</code> says True.',
+      '<strong>Fancy indexing</strong> (a list of positions, <code>a[[1, 2]]</code>) and boolean masks always make a <strong>copy</strong>: setting <code>f[0] = -1</code> left <code>a</code> alone. When you want your own data from a slice, call <code>.copy()</code>.',
+      '<code>reshape</code> usually returns a view too, so <code>M[0, 0] = 7</code> changed <code>a[0]</code>, and <code>M.base is a</code> is True. A transpose is a view whose rows are no longer next to each other in memory (“not contiguous”); <code>np.ascontiguousarray</code> makes a tidy copy when a library needs one.',
+    ],
+    example: { steps: [
+      'a = [0 1 2 3 4 5]; s = a[1:4] → a view of 1, 2, 3.',
+      's[0] = 99 → a is now [0 <strong>99</strong> 2 3 4 5].',
+      'f = a[[1, 2]]; f[0] = −1 → a is unchanged: fancy indexing copied.',
+      'c = a[1:4].copy(); c[0] = 0 → a[1] is still 99, c[0] is 0.',
+    ] },
+    note: { title: 'In AI', text: 'Views make slicing a batch out of a huge dataset instant and free. The same bug bites in PyTorch: editing a slice of a tensor edits the original, and tensor.view() needs contiguous memory, so you meet .contiguous() and .clone() there.' },
+    plain: [
+      { term: 'view', means: 'A new array object that looks at the same memory as another array.', everyday: 'A second window onto the same garden: water the plants and both windows show it.', ai: 'batch = X[0:32] is a view, so making batches costs no memory.' },
+      { term: 'copy', means: 'A new array with its own memory; changing it never touches the original.', everyday: 'A photocopy: scribbling on it leaves the original clean.', ai: 'Copy before you edit data in place, so the raw data stays as it was.' },
+      { term: 'fancy indexing', means: 'Picking entries with a list or array of positions, like a[[0, 2, 4]].', everyday: 'Pulling chosen pages out of a binder in any order.', ai: 'X[idx] picks a shuffled batch of rows; it is always a copy.' },
+      { term: 'contiguous', means: 'Stored as one unbroken block in row order.', everyday: 'Books on one shelf in order, versus scattered round the room.', ai: 'Some operations need contiguous memory; transposes usually are not.' },
+    ],
+    lines: span(code, '# views and copies', 'c = x[2:5].copy()'),
+    facts: [
+      { label: 'a[1:4]', value: 'view', hint: 'shares memory', hot: true },
+      { label: 'a[[1, 2]]', value: 'copy' },
+      { label: 'reshape', value: 'usually a view' },
+      { label: '.copy()', value: 'own memory' },
+    ],
+    view: () => col(row(
+      col(
+        cells({ title: 'a after s[0] = 99', sub: 's = a[1:4] is a view', items: [0, 99, 2, 3, 4, 5], tone: (i) => (i === 1 ? 'drop' : i < 4 && i > 0 ? 'b' : '') }),
+        table({ title: 'view or copy?', cols: ['write', 'gives', 'edit changes a?'], wave: true,
+          rows: [['a[1:4]', 'view', 'yes'], ['a.reshape(2, 3)', 'view (usually)', 'yes'], ['a.T', 'view', 'yes'], ['a[[1, 2]]', 'copy', 'no'], ['a[a > 2]', 'copy', 'no'], ['a[1:4].copy()', 'copy', 'no']],
+          rowTone: (i) => (i < 3 ? 'drop' : 'keep') }),
+      ),
+      col(
+        codeBox(PY_VIEW, 'python', 'views.py'),
+        output(OUT_VIEW, { title: 'Output', tone: (i) => (i === 0 || i === 1 ? 'drop' : i === 2 || i === 3 ? 'keep' : '') }),
+      ),
+    )),
+  },
+  {
     label: 'Masks',
     title: 'Boolean masks: filter without a loop',
     kind: 'Step',
@@ -551,6 +746,44 @@ export const lesson: Lesson = {
         output(OUT_MASK, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : i === 3 ? 'drop' : '') }),
       ),
     ),
+  },
+  {
+    label: 'Sort & combine',
+    title: 'Matrix product, stacking, sorting and np.where',
+    kind: 'Step',
+    body: [
+      '<code>A * B</code> multiplies <strong>entry by entry</strong>; <code>A @ B</code> is the <strong>matrix product</strong> (rows times columns). Mixing them up gives an answer with the right shape and wrong numbers, so it is a favourite bug and a favourite question.',
+      '<code>np.concatenate</code> joins arrays <strong>along an axis they already have</strong>: two (2, 2) become (4, 2) or (2, 4). <code>np.stack</code> adds a <strong>new axis</strong>: two (2, 2) become (2, 2, 2), the way single examples are stacked into a batch.',
+      '<code>np.argsort</code> returns the <strong>positions</strong> that would sort the array; <code>[::-1]</code> flips it to best first. <code>np.argpartition</code> finds the top k without sorting everything, which is faster on millions of scores. <code>np.where(cond, a, b)</code> picks from a or b per entry, and <code>np.where(cond)</code> alone returns the positions where it is true. <code>np.unique(…, return_counts=True)</code> counts each value.',
+    ],
+    example: { steps: [
+      'A = [[1, 2], [3, 4]], B = [[10, 20], [30, 40]].',
+      'A * B → [[10 40] [90 160]]. A @ B → [[70 100] [150 220]]: the first entry is 1·10 + 2·30 = <strong>70</strong>.',
+      'scores [0.3 0.9 0.1 0.7 0.5] → argsort, reversed → [1 3 4 0 2], so scores[order] runs 0.9, 0.7, 0.5, 0.3, 0.1.',
+      'np.where(scores > 0.4)[0] → [1 3 4]; np.unique of cat, dog, cat, cat → counts [3 1].',
+    ] },
+    note: { title: 'In AI', text: 'Top-k retrieval is argsort or argpartition over similarity scores, every layer is an @, a batch is np.stack of examples, and np.unique with counts checks whether your classes are balanced.' },
+    plain: [
+      { term: '@ (matrix product)', means: 'Each output entry is a row of the left times a column of the right, added up.', everyday: 'Prices per item times quantities per order gives the cost of each order.', ai: 'A dense layer is X @ W + b.' },
+      { term: 'concatenate / stack', means: 'concatenate joins along an existing axis; stack adds a new axis in front.', everyday: 'Taping two sheets end to end versus putting one sheet on top of the other.', ai: 'np.stack(images) turns many (28, 28) images into one (n, 28, 28) batch.' },
+      { term: 'argsort', means: 'The positions that would put the array in order, smallest first.', everyday: 'A race result listing runner numbers in finishing order.', ai: 'Ranks documents by score to return the top matches.' },
+      { term: 'np.where', means: 'With three arguments, picks per entry; with one, gives the positions where it is true.', everyday: 'A teacher writing pass or fail beside each mark.', ai: 'Thresholds probabilities into labels, or finds the wrong predictions.' },
+    ],
+    lines: span(code, '# matmul, stack, sort', 'np.where(probs > 0.5'),
+    facts: [
+      { label: 'A * B', value: 'entry by entry' },
+      { label: '(A @ B)[0, 0]', value: '70', hint: '1·10 + 2·30', hot: true },
+      { label: 'stack shape', value: '(2, 2, 2)' },
+      { label: 'Best first', value: '[1 3 4 0 2]' },
+    ],
+    view: () => col(row(
+      table({ title: 'A * B', sub: 'entry by entry', cols: ['c0', 'c1'], rows: [[10, 40], [90, 160]], wave: true }),
+      table({ title: 'A @ B', sub: 'rows × columns', cols: ['c0', 'c1'], rows: [[70, 100], [150, 220]], wave: true, cellTone: (i, j) => (i === 0 && j === 0 ? 'hot' : '') }),
+      table({ title: 'scores, best first', cols: ['position', 'score'], rows: [[1, 0.9], [3, 0.7], [4, 0.5], [0, 0.3], [2, 0.1]], wave: true, rowTone: (i) => (i < 2 ? 'keep' : '') }),
+    ), row(
+      codeBox(PY_SORT, 'python', 'combine.py'),
+      output(OUT_SORT, { title: 'Output', tone: (i) => (i === 2 || i === 3 ? 'hot' : i === 7 ? 'keep' : '') }),
+    )),
   },
   {
     label: 'Broadcasting',
@@ -679,6 +912,45 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Floats & NaN',
+    title: 'Floats, NaN and overflow: numbers that lie quietly',
+    kind: 'Concept',
+    body: [
+      'Computers store most decimals only approximately, so <code>0.1 + 0.2 == 0.3</code> is <strong>False</strong>. Compare floats with <code>np.isclose</code> or <code>np.allclose</code>, which allow a tiny tolerance.',
+      '<strong>NaN</strong> (“not a number”) marks a missing or broken value, and it spreads: the mean of [1, NaN, 3] is NaN. <code>np.nanmean</code> skips it and gives 2.0. NaN is not even equal to itself, so test with <code>np.isnan</code>, never <code>== np.nan</code>.',
+      'Fixed sizes overflow without an error. An <code>int8</code> holds −128 to 127, so 127 + 1 <strong>wraps round</strong> to −128. <code>float32</code> cannot hold every whole number above 16,777,216, so 16,777,217 becomes 16,777,216. <code>exp(100)</code> in float32 is <code>inf</code>, and <code>log(0)</code> is <code>-inf</code>. Clipping probabilities to at least 1e-7 before the log keeps a loss finite (16.118 instead of infinity).',
+    ],
+    example: { steps: [
+      '0.1 + 0.2 → 0.30000000000000004, so == gives False and isclose gives True.',
+      'mean([1, NaN, 3]) → nan; nanmean → <strong>2.0</strong>.',
+      'int8: 127 + 1 → <strong>−128</strong>, no warning.',
+      '−log(clip([0.9, 0.0], 1e-7, 1)) → [0.105 16.118]: a big loss, but a number.',
+    ] },
+    note: { title: 'In AI', text: 'A loss that turns NaN mid-training usually comes from log(0), exp of a huge logit or a division by zero. That is why softmax subtracts the row max (the last step) and why losses clip or add a tiny epsilon.' },
+    plain: [
+      { term: 'floating point', means: 'The way computers store decimals: very close, but often not exact.', everyday: 'Writing 1/3 as 0.333: close, never quite right.', ai: 'Small rounding errors add up over millions of training steps.' },
+      { term: 'NaN', means: '“Not a number”: the result of something undefined, or a marker for missing data.', everyday: 'A blank cell in a spreadsheet that ruins the column total.', ai: 'One NaN in a batch makes the loss NaN and stops learning.' },
+      { term: 'overflow', means: 'A result too big for its type: ints wrap round, floats become inf.', everyday: 'A car’s trip counter rolling from 999 back to 000.', ai: 'exp of a big logit overflows, so softmax subtracts the max first.' },
+      { term: 'np.isclose', means: 'True when two numbers are equal within a small tolerance.', everyday: 'Two scales that agree to the nearest gram.', ai: 'Tests compare model outputs with isclose or allclose, never ==.' },
+    ],
+    lines: span(code, '# floats, NaN', 'np.log(np.clip'),
+    facts: [
+      { label: '0.1 + 0.2 == 0.3', value: 'False' },
+      { label: 'np.nanmean', value: '2.0', hint: 'skips NaN', hot: true },
+      { label: 'int8 127 + 1', value: '−128' },
+      { label: 'log(0)', value: '-inf' },
+    ],
+    view: () => row(
+      table({ title: 'quiet number traps', cols: ['write', 'gives', 'safe way'], wave: true,
+        rows: [['0.1 + 0.2 == 0.3', 'False', 'np.isclose → True'], ['np.mean([1, nan, 3])', 'nan', 'np.nanmean → 2.0'], ['nan == nan', 'False', 'np.isnan(x)'], ['int8 127 + 1', '−128', 'a bigger dtype'], ['float32(16777217)', '16777216', 'float64'], ['log(0)', '-inf', 'clip to 1e-7 first']],
+        colTone: (j) => (j === 1 ? 'drop' : j === 2 ? 'keep' : '') }),
+      col(
+        codeBox(PY_FLOAT, 'python', 'floats.py'),
+        output(OUT_FLOAT, { title: 'Output', tone: (i) => (i === 0 || i === 4 || i === 6 ? 'drop' : i === 1 || i === 8 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'Similarity',
     title: 'AI finish 1: a similarity matrix for a batch',
     kind: 'Why it matters',
@@ -764,6 +1036,44 @@ export const lesson: Lesson = {
         codeBox(PY_SOFT, 'python', 'softmax.py'),
         output(OUT_SOFT, { title: 'Output', tone: (i) => (i === 2 || i === 3 ? 'hot' : i === 5 ? 'keep' : '') }),
       ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about NumPy',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose output proves it.',
+      'The most asked are 3 (axis), 4 (broadcasting rules), 5 (view or copy) and 6 (* versus @). For an AI role, expect 8 and 10 too: they test whether you can write softmax and distances from scratch.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a value from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'When an interviewer gives you shapes, write them down and line them up from the right before you answer. Most NumPy mistakes, and most trick questions, are about a shape you did not expect.' },
+    view: () => row(col(...NP_QA.slice(0, 5)), col(...NP_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise in your own editor before you look at the output. The answers were printed by running the solutions (the last part of the code panel), with NumPy 2.5 on Python 3.13.',
+      'Exercise 3 is the core of k-means and nearest-neighbour search: point [3, 4] is 5.0 from both centres, and argmin picks the first one on a tie. Exercise 2 is what a classifier’s labels look like before a cross-entropy loss.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down the shape of every array before you run anything.',
+      'Write the code without looking at the solution.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Write softmax and cross-entropy for a batch from scratch: logits (4, 3) and labels [2, 0, 1, 2]. Use the one-hot table from exercise 2, subtract the row max, and clip before the log.' },
+    lines: span(code, '# P1', 'print("P5"'),
+    view: () => row(
+      col(...NP_PRACTICE_CARDS),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 2 ? 'hot' : i === 3 ? 'keep' : '') })),
     ),
   },
   ],
