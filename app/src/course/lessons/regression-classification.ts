@@ -2,7 +2,8 @@
 // the best line by hand, the same line by gradient descent, many features,
 // polynomial regression, Ridge / Lasso, the sigmoid and logistic regression,
 // log loss, threshold and decision boundary, softmax for many classes (and
-// for an LLM's next token).
+// for an LLM's next token). Also: ten interview questions with model answers
+// and five practice exercises with checked answers.
 //
 // Two small datasets are used throughout: 5 cars (speed → stopping distance,
 // plus 5 more on a wet road) for regression, and 12 shop visitors (minutes,
@@ -184,8 +185,78 @@ const OUT11 = `[-2.21  1.41  0.79]
 [[0.017 0.639 0.344]]
 0.448`;
 
+// Added later: practice solutions, each run on its own (Python 3.13, NumPy 2.5.5, scikit-learn 1.10.0).
+const S12 = `# P1. predict and a residual by hand
+import numpy as np
+from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
+speed = np.array([20, 40, 60, 80, 100])
+dist = np.array([10, 22, 36, 55, 75])
+w, b = 0.815, -9.3
+print("P1 at 70 km/h:", round(w * 70 + b, 2), "| residual at 60:", round(36 - (w * 60 + b), 2))
+
+# P2. one outlier pulls a least-squares line
+bad = dist.copy(); bad[-1] = 150              # a typo: 150 m, not 75
+for name, y in [("clean", dist), ("outlier", bad)]:
+    m = LinearRegression().fit(speed.reshape(-1, 1), y)
+    print("P2", name, "slope", round(m.coef_[0], 3), "intercept", round(m.intercept_, 1))
+
+# P3. a logistic prediction by hand
+z = 0.51 * 8 - 3.944
+print("P3 z", round(z, 3), "p", round(1 / (1 + np.exp(-z)), 3))
+
+# P4. odds: what one more minute does
+minutes = np.array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14])
+bought = np.array([0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 1])
+clf = LogisticRegression().fit(minutes.reshape(-1, 1), bought)
+print("P4 odds multiply by", round(float(np.exp(clf.coef_[0, 0])), 3), "per extra minute")
+
+# P5. Ridge shrinks weights as alpha grows
+speed2 = np.array([20, 40, 60, 80, 100] * 2)
+wet = np.array([0] * 5 + [1] * 5)
+dist2 = np.array([10, 22, 36, 55, 75, 14, 30, 49, 73, 99])
+X = np.column_stack([speed2, wet])
+for a in [0.01, 1, 10, 100]:
+    print("P5 alpha", a, "weights", Ridge(alpha=a).fit(X, dist2).coef_.round(2))`;
+const OUT12 = `P1 at 70 km/h: 47.75 | residual at 60: -3.6
+P2 clean slope 0.815 intercept -9.3
+P2 outlier slope 1.565 intercept -39.3
+P3 z 0.136 p 0.534
+P4 odds multiply by 1.666 per extra minute
+P5 alpha 0.01 weights [ 0.94 13.35]
+P5 alpha 1 weights [0.94 9.57]
+P5 alpha 10 weights [0.94 2.68]
+P5 alpha 100 weights [0.93 0.33]`;
+
+// ---------------------------------------------------------------- interview and practice cards
+/** A left-aligned card: a question or an exercise, then its answer. */
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const RC_QA = [
+  card('1. What is linear regression? What do w and b mean?', 'It predicts a number as a weighted sum: y = w·x + b, with w and b chosen to make the squared error smallest. For the cars, w = 0.815: each extra km/h adds about 0.8 m of stopping distance; b = −9.3 is where the line crosses 0 (step 3).'),
+  card('2. Why square the errors (MSE)?', 'Plain residuals cancel out (+2 and −2 sum to 0). Squares are always positive, punish big misses more, and give a smooth slope for gradient descent. The cost: outliers pull hard (practice 2: one typo moved the slope from 0.815 to 1.565). MAE or Huber loss are more robust.'),
+  card('3. Closed form or gradient descent?', 'For linear regression a formula gives the exact best line (step 3). Gradient descent reaches the same MSE, 6.46, by steps (step 4), and it scales to millions of rows and to models with no formula, such as neural networks.'),
+  card('4. What does linear regression assume?', 'A straight-line relation between features and target, independent errors with similar spread everywhere, and features that are not near-copies of each other (multicollinearity makes weights unstable). Check with a residual plot: residuals should look like random noise.'),
+  card('5. Is polynomial regression still linear?', 'Yes: it is linear in the weights; you add new columns such as speed². It fit the cars almost perfectly (MSE 0.16, step 6), but a high degree overfits, so pick the degree by validation.'),
+  card('6. Ridge vs Lasso?', 'Both add a penalty on weight size. Ridge (L2) shrinks all weights smoothly; Lasso (L1) can push useless ones to exactly 0, so it also selects features (the plate number went to −0.0, step 7). alpha sets the strength; scale features first.'),
+  card('7. Why not use linear regression for yes/no?', 'Its output is not a probability: it predicted −0.16 and 2.41 for the shop visitors (step 8). Logistic regression passes the weighted sum through a sigmoid, so the output is always between 0 and 1.'),
+  card('8. How do you read a logistic regression weight?', 'It changes the log-odds. exp(weight) is the odds multiplier: exp(0.51) = 1.67, so each extra minute on the site multiplies the odds of buying by about 1.67 (practice 4).'),
+  card('9. Why log loss instead of MSE for classification?', 'It punishes confident wrong answers hard (−log 0.2 = 1.62 for the buyer the model gave 0.2, step 9), it matches the maths of probabilities, and with a sigmoid it gives a convex loss with one minimum.'),
+  card('10. How does it handle more than two classes?', 'One score per class, then softmax turns the scores into probabilities that sum to 1 (0.017, 0.639, 0.344, step 11), trained with cross-entropy. An LLM does exactly this over its whole vocabulary for the next token.'),
+];
+
+const RC_PRACTICE = [
+  card('1. Predict by hand', 'With w = 0.815 and b = −9.3, predict the stopping distance at 70 km/h, and the residual of the car at 60 km/h (actual 36 m).'),
+  card('2. One outlier', 'Change the last car’s distance from 75 m to 150 m (a typo) and refit. What happens to the slope? Which loss would be less upset?'),
+  card('3. A logistic prediction by hand', 'Weight 0.51, intercept −3.944. A visitor stays 8 minutes. Compute z, then the probability of buying.'),
+  card('4. Odds per minute', 'Fit logistic regression on minutes → bought and compute exp(weight). Say in words what it means.'),
+  card('5. Ridge strength', 'Fit Ridge on speed and wet with alpha 0.01, 1, 10, 100. Which weight shrinks fastest, and why does speed’s weight barely move?'),
+  card('6. Say it out loud', 'Explain to a friend why we use the sigmoid and log loss for “will they buy?” instead of a straight line and MSE.', 'keep'),
+];
+
 // ---------------------------------------------------------------- code panel
-// The whole program is the 11 snippets in order, each under a heading.
+// The whole program is the 11 snippets in order, each under a heading, then
+// the practice solutions.
 const PARTS: [string, string][] = [
   ['# 1. a line: y = w * x + b', S01],
   ['# 2. residuals and the MSE', S02],
@@ -198,6 +269,7 @@ const PARTS: [string, string][] = [
   ['# 9. log loss (cross-entropy)', S09],
   ['# 10. threshold and decision boundary', S10],
   ['# 11. many classes: softmax', S11],
+  ['# 12. practice: solutions (each runs on its own)', S12],
 ];
 const code = PARTS.map(([h, s]) => `${h}\n${s}`).join('\n\n');
 const part = (k: number) => span(code, PARTS[k - 1][0], PARTS[k - 1][1].split('\n').pop());
@@ -711,6 +783,44 @@ export const lesson: Lesson = {
         ),
       );
     },
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about regression and classification',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'Questions 6 and 8 (Ridge vs Lasso, reading a logistic weight) are favourites for data-science and ML-engineer roles. Questions 9 and 10 connect straight to how neural networks and LLMs are trained.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Logistic regression is a classification model despite its name. Say so when you introduce it; interviewers sometimes check.' },
+    view: () => row(col(...RC_QA.slice(0, 5)), col(...RC_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise before you look at the output. The answers were printed by running the solutions (part 12 of the code panel); they run on their own.',
+      'Exercise 5 shows why scale matters for regularisation too: the wet weight falls from 13.35 to 0.33 as alpha grows, while speed’s barely moves, because speed’s large numbers need only a small weight to matter.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Work it out by hand or write the code yourself.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing (a weight, the outlier, alpha) and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Repeat exercise 2 with sklearn’s HuberRegressor and compare the slope. Then standardise speed and wet before Ridge in exercise 5 and see how differently the two weights shrink.' },
+    lines: part(12),
+    view: () => row(
+      col(...RC_PRACTICE),
+      col(codeBox(S12, 'python', 'practice.py'), output(OUT12, { title: 'Answers', tone: (i) => (i === 2 ? 'drop' : i === 4 ? 'keep' : i === 8 ? 'a' : '') })),
+    ),
   },
   ],
 };
