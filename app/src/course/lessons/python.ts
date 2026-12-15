@@ -1,15 +1,75 @@
-// 02 · Python: values and types, lists, dicts, if/for, functions,
+// 02 · Python: values and types, lists, dicts, tuples and sets, if/for,
+// functions, defaults, *args/**kwargs, lambda, decorators and type hints,
 // comprehensions, names and references, copies, files and JSON, errors,
-// generators.
+// generators, then ten interview questions and five practice exercises.
 //
 // Drawn as flat 2D diagrams: a list is a row of boxes with its index numbers,
 // a dict is a key → value table, a loop is a trace table. Every output below
-// was printed by Python 3.10 (run, not typed). Only the traceback's file path
+// was printed by Python 3.10 (run, not typed); the tuples, function tricks,
+// decorators and practice parts ran on Python 3.13. Only the traceback's file path
 // was shortened to "vocab.py" and the generator's memory address to 0x….
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
 import { arrow, callout, cells, code as codeBox, col, output, refs, row, table, type Tone } from '../views';
+
+// ---------------------------------------------------------------- practice solutions (ran with Python 3.13)
+const PY_PRACTICE = `# P1: word counts, top 2
+from collections import Counter
+text = "the cat sat on the mat the end"
+counts = {}
+for w in text.split():
+    counts[w] = counts.get(w, 0) + 1
+print("P1", counts["the"], Counter(text.split()).most_common(2))
+
+# P2: remove repeats but keep the order
+ids = [3, 1, 3, 2, 1, 4]
+print("P2", sorted(set(ids)), list(dict.fromkeys(ids)))
+
+# P3: a copy of a nested list
+import copy
+grid = [[0, 0], [0, 0]]
+shallow = grid.copy()
+deep = copy.deepcopy(grid)
+grid[0][0] = 9
+print("P3", shallow[0][0], deep[0][0])
+
+# P4: a retry decorator
+from functools import wraps
+def retry(times):
+    def deco(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            for attempt in range(1, times + 1):
+                try:
+                    return fn(*args, **kwargs)
+                except TimeoutError:
+                    print(f"P4 try {attempt} failed")
+            raise TimeoutError(f"gave up after {times}")
+        return wrapper
+    return deco
+
+calls = iter([TimeoutError, TimeoutError, "ok"])
+@retry(times=3)
+def ask():
+    r = next(calls)
+    if r is TimeoutError:
+        raise TimeoutError
+    return r
+print("P4", ask())
+
+# P5: list vs generator memory
+import sys
+big_list = [x * x for x in range(1_000_000)]
+big_gen = (x * x for x in range(1_000_000))
+print("P5", sys.getsizeof(big_list), sys.getsizeof(big_gen), sum(big_gen) == sum(big_list))`;
+const OUT_PRACTICE = `P1 3 [('the', 3), ('cat', 1)]
+P2 [1, 2, 3, 4] [3, 1, 2, 4]
+P3 9 0
+P4 try 1 failed
+P4 try 2 failed
+P4 ok
+P5 8448728 200 True`;
 
 // ---------------------------------------------------------------- code panel
 const code = `# values and types
@@ -31,6 +91,12 @@ vocab = {"the": 0, "cat": 1, "sat": 2, "on": 3, "mat": 4}
 ids = [vocab[t] for t in tokens]   # [0, 1, 2, 3, 0, 4]
 vocab.get("dog", -1)       # -1: not in the vocab
 
+# tuples and sets
+shape = (32, 128)          # tuple: fixed once made
+batch, dim = shape         # unpack: 32 and 128
+uniq = set(tokens)         # set: no repeats, 5 words
+"cat" in uniq              # True, and fast
+
 # if and for: keep the confident predictions
 scores = [0.92, 0.41, 0.77, 0.15, 0.68]
 keep = []
@@ -45,6 +111,18 @@ def accuracy(preds, labels):
     return right / len(labels)
 
 accuracy([1, 0, 1, 1], [1, 0, 0, 1])   # 0.75
+
+# *args, **kwargs, defaults, lambda
+def train(model, lr=0.001, epochs=10): ...
+train("mlp", **{"lr": 0.01, "epochs": 3})
+best = max(runs, key=lambda r: r[1])   # ('b', 0.93)
+def add(x, seen=None):     # never seen=[]: shared by every call
+    seen = [] if seen is None else seen
+
+# decorators and type hints
+@timed                     # same as embed = timed(embed)
+def embed(texts: list[str]) -> list[int]:
+    return [len(t) for t in texts]
 
 # comprehensions: a loop in one line
 words = ["The", "Cat", "sat!", "42", "on"]
@@ -79,7 +157,10 @@ def batches(items, size):
         yield items[i:i + size]
 
 for batch in batches(list(range(10)), 4):
-    print(batch)   # [0, 1, 2, 3]  [4, 5, 6, 7]  [8, 9]`;
+    print(batch)   # [0, 1, 2, 3]  [4, 5, 6, 7]  [8, 9]
+
+# practice: solutions (each runs on its own)
+${PY_PRACTICE}`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 const PY_VALUES = `lr = 3e-4
@@ -128,6 +209,29 @@ Traceback (most recent call last):
     vocab["dog"]
 KeyError: 'dog'`;
 
+const PY_TUP = `shape = (32, 128)              # tuple: fixed, can't change
+batch, dim = shape             # unpack into two names
+print(batch, dim)
+try:
+    shape[0] = 64
+except TypeError as e:
+    print("TypeError:", e)
+
+tokens = ["the", "cat", "sat", "on", "the", "mat"]
+uniq = set(tokens)             # set: no repeats, no order
+print(len(tokens), len(uniq))
+print("cat" in uniq, "dog" in uniq)
+a = {"the", "cat", "sat"}
+b = {"the", "dog", "sat"}
+print(sorted(a & b), sorted(a | b), sorted(a - b))
+print({shape: "ok"}[(32, 128)])   # a tuple can be a dict key`;
+const OUT_TUP = `32 128
+TypeError: 'tuple' object does not support item assignment
+6 5
+True False
+['sat', 'the'] ['cat', 'dog', 'sat', 'the'] ['cat']
+ok`;
+
 const PY_LOOP = `scores = [0.92, 0.41, 0.77, 0.15, 0.68]
 keep = []
 for s in scores:
@@ -143,6 +247,62 @@ print(list(zip([1, 0, 1, 1], [1, 0, 0, 1])))
 print(accuracy([1, 0, 1, 1], [1, 0, 0, 1]))`;
 const OUT_FUNC = `[(1, 1), (0, 0), (1, 0), (1, 1)]
 0.75`;
+
+const PY_FN = `def log(*args, **kwargs):          # any number of values, any named options
+    print(args, kwargs)
+
+log(1, 2, lr=0.1)
+
+def train(model, lr=0.001, epochs=10):
+    return f"{model}: lr={lr}, epochs={epochs}"
+
+cfg = {"lr": 0.01, "epochs": 3}
+print(train("mlp", **cfg))         # ** spreads a dict into named arguments
+
+runs = [("a", 0.81), ("b", 0.93), ("c", 0.77)]
+print(sorted(runs, key=lambda r: r[1], reverse=True))
+print(max(runs, key=lambda r: r[1])[0])
+
+def add_bad(x, seen=[]):           # bug: one list shared by every call
+    seen.append(x)
+    return seen
+print(add_bad(1), add_bad(2))
+
+def add_ok(x, seen=None):          # fix: a fresh list each call
+    seen = [] if seen is None else seen
+    seen.append(x)
+    return seen
+print(add_ok(1), add_ok(2))`;
+const OUT_FN = `(1, 2) {'lr': 0.1}
+mlp: lr=0.01, epochs=3
+[('b', 0.93), ('a', 0.81), ('c', 0.77)]
+b
+[1, 2] [1, 2]
+[1] [2]`;
+
+const PY_DECO = `import time
+from functools import wraps
+
+def timed(fn):                     # a decorator wraps a function
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        start = time.perf_counter()
+        result = fn(*args, **kwargs)
+        ms = (time.perf_counter() - start) * 1000
+        print(f"{fn.__name__} took {ms:.0f} ms")
+        return result
+    return wrapper
+
+@timed                             # same as: embed = timed(embed)
+def embed(texts: list[str]) -> list[int]:
+    time.sleep(0.05)
+    return [len(t) for t in texts]
+
+print(embed(["hi", "hello"]))
+print(embed.__name__, embed.__annotations__)`;
+const OUT_DECO = `embed took 50 ms
+[2, 5]
+embed {'texts': list[str], 'return': list[int]}`;
 
 const PY_COMP = `words = ["The", "Cat", "sat!", "42", "on"]
 clean = [w.lower() for w in words if w.isalpha()]
@@ -218,6 +378,32 @@ const OUT_GEN = `[0, 1, 2, 3]
 [8, 9]
 <generator object batches at 0x…>
 [0, 1, 2, 3]`;
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const PY_QA = [
+  card('1. List, tuple, set or dict: when do you use each?', 'List: an ordered group that changes, like tokens (step 2). Tuple: a fixed group, like a shape (32, 128) (step 4). Set: unique items and fast “is it in?” checks, 6 tokens → 5 (step 4). Dict: look a value up by key, like a vocabulary (step 3).'),
+  card('2. Mutable versus immutable?', 'Mutable objects change in place: list, dict, set. Immutable ones cannot: int, float, str, tuple; “changing” them makes a new object. Only immutable values can be dict keys or set items, which is why a tuple can be a key and a list cannot (step 4).'),
+  card('3. What is the difference between == and is?', '== asks “equal values?”; is asks “the very same object?”. After b = a both names point at one list, so a is b is True; a.copy() is equal but a separate object, so is gives False (steps 10 and 11). Use is only for None: if x is None.'),
+  card('4. Shallow copy versus deep copy?', 'A shallow copy (list.copy(), list(a), a[:]) makes a new outer list but shares the inner objects. Change grid[0][0] and the shallow copy sees 9; copy.deepcopy copies all the way down and still shows 0 (practice 3).'),
+  card('5. What is wrong with def f(x, seen=[])?', 'The default list is made once, when Python reads the def, and every call shares it: add_bad(1), add_bad(2) gives [1, 2] [1, 2] (step 7). Use seen=None and make a new list inside.'),
+  card('6. What are *args and **kwargs?', '*args gathers extra values into a tuple, **kwargs gathers named options into a dict: log(1, 2, lr=0.1) gets (1, 2) and {\'lr\': 0.1}. In a call, ** spreads a dict into named arguments: train("mlp", **cfg) (step 7).'),
+  card('7. What is a decorator? Give a real one.', 'A function that takes a function and returns a wrapped one; @timed is short for embed = timed(embed) (step 8). The wrapper takes *args, **kwargs and uses @wraps to keep the name. Real ones: @torch.no_grad(), @app.post, @lru_cache, a retry decorator (practice 4).'),
+  card('8. Generator versus list?', 'A list holds every item in memory; a generator makes one item at a time with yield and pauses in between (step 14). A million squares: 8,448,728 bytes as a list, 200 bytes as a generator (practice 5). The catch: a generator can be looped over only once.'),
+  card('9. How do you handle errors and clean up?', 'try runs code that might fail, except catches one kind of error, else runs if nothing failed, finally always runs. Retry with a growing wait for flaky APIs (step 13). with open(…) closes the file even after an error (step 12); that is a context manager.'),
+  card('10. What is the GIL, and how do you make Python faster?', 'The Global Interpreter Lock lets one thread run Python code at a time. Waiting on the network releases it, so threads or asyncio speed up many API calls (Python APIs lesson). For heavy maths, use processes or NumPy and PyTorch, whose C code runs outside the lock. Newer Python versions offer an optional build without the GIL, but the default still has it.'),
+];
+
+const PY_PRACTICE_CARDS = [
+  card('1. Count words', 'Count each word in "the cat sat on the mat the end" with a dict and .get, then with collections.Counter. How many times does “the” appear, and what are the top 2?'),
+  card('2. Remove repeats', 'From [3, 1, 3, 2, 1, 4] remove the repeats twice: once with a set (what happens to the order?) and once keeping the first-seen order.'),
+  card('3. A nested copy', 'grid = [[0, 0], [0, 0]]. Make a shallow copy and a deep copy, then set grid[0][0] = 9. What does each copy show at [0][0]? Why?'),
+  card('4. A retry decorator', 'Write @retry(times=3) that calls the function again when it raises TimeoutError and gives up after 3 tries. Test it on a fake call that fails twice.'),
+  card('5. List versus generator', 'Make a million squares as a list and as a generator. Compare their sizes with sys.getsizeof, and check that both add up to the same total.'),
+  card('6. Say it out loud', 'Explain to a junior developer, in plain words, why def f(x, seen=[]) is a bug, what it prints after two calls, and how you fix it.', 'keep'),
+];
 
 // ---------------------------------------------------------------- data
 const tokens = ['the', 'cat', 'sat', 'on', 'the', 'mat'];
@@ -366,6 +552,49 @@ export const lesson: Lesson = {
     )),
   },
   {
+    label: 'Tuples & sets',
+    title: 'Tuples and sets: fixed groups and unique items',
+    kind: 'Concept',
+    body: [
+      'A <strong>tuple</strong> is written with round brackets, <code>(32, 128)</code>. It is like a list, but once made it <strong>cannot change</strong>: setting <code>shape[0] = 64</code> fails with a TypeError (second output line). Python itself uses tuples for things that belong together and should stay fixed, like a tensor’s shape. You can <strong>unpack</strong> one into names in one line: <code>batch, dim = shape</code>.',
+      'A <strong>set</strong> keeps each item <strong>once</strong> and has no order. <code>set(tokens)</code> turns 6 tokens into 5, because “the” appears twice. Asking <code>"cat" in uniq</code> is fast, like a dict lookup, and sets can be combined: <code>&amp;</code> keeps what both have, <code>|</code> joins them, <code>-</code> keeps what only the first has.',
+      'Because a tuple cannot change, it can be a <strong>dict key</strong>; a list cannot. This is the difference between <strong>immutable</strong> (tuple, str, int) and <strong>mutable</strong> (list, dict, set) objects, and interviewers ask about it often.',
+    ],
+    example: { steps: [
+      'shape = (32, 128) → batch = 32, dim = 128.',
+      'shape[0] = 64 → <strong>TypeError</strong>: a tuple cannot change.',
+      'tokens has 6 items, set(tokens) has <strong>5</strong>: the second “the” is dropped.',
+      'a = {the, cat, sat}, b = {the, dog, sat}: a &amp; b = {sat, the}, a | b has 4 words, a − b = {cat}.',
+    ] },
+    note: { title: 'In AI', text: 'Tensor shapes are tuples. Sets count a vocabulary’s unique words and remove repeated examples from a dataset.' },
+    plain: [
+      { term: 'tuple', means: 'An ordered group in round brackets that cannot change after it is made.', everyday: 'A printed date of birth: day, month, year, fixed.', ai: 'x.shape is a tuple like (32, 128): 32 examples, 128 numbers each.' },
+      { term: 'unpacking', means: 'Giving each item of a tuple or list its own name in one line: a, b = (1, 2).', everyday: 'Handing out two cards, one to each of two people.', ai: 'batch, dim = x.shape, or for i, row in enumerate(rows).' },
+      { term: 'set', means: 'A group that keeps each item once, has no order and answers “is x in it?” fast.', everyday: 'A guest list: a name appears once, however many times it was written.', ai: 'set(words) gives the unique words, the start of a vocabulary.' },
+      { term: 'mutable / immutable', means: 'Mutable objects (list, dict, set) can change in place; immutable ones (tuple, str, int) cannot.', everyday: 'A whiteboard you can wipe versus a printed page.', ai: 'Only immutable values can be dict keys or set items, like a (user, item) tuple as a key.' },
+    ],
+    lines: span(code, '# tuples and sets', '"cat" in uniq'),
+    facts: [
+      { label: 'shape', value: '(32, 128)', hint: 'tuple' },
+      { label: 'len(tokens)', value: '6' },
+      { label: 'len(set(tokens))', value: '5', hot: true },
+      { label: 'a & b', value: "{'sat', 'the'}" },
+    ],
+    view: () => col(row(
+      col(
+        cells({ title: 'tokens', sub: 'list · 6 items', items: tokens.map(q), tone: (i) => (i === 4 ? 'drop' : '') }),
+        arrow('set(tokens)', true),
+        cells({ title: 'uniq', sub: 'set · 5 items, no order', items: ['the', 'cat', 'sat', 'on', 'mat'].map(q), index: false, tone: (i) => (i === 0 ? 'keep' : '') }),
+      ),
+      table({ title: 'set operations', sub: 'a = {the, cat, sat}, b = {the, dog, sat}', cols: ['write', 'means', 'result'], wave: true,
+        rows: [['a & b', 'in both', "{'sat', 'the'}"], ['a | b', 'in either', '4 words'], ['a - b', 'only in a', "{'cat'}"], ['"cat" in a', 'is it there?', 'True']],
+        rowTone: (i) => (i === 0 ? 'hot' : '') }),
+    ), row(
+      codeBox(PY_TUP, 'python', 'shapes.py'),
+      output(OUT_TUP, { title: 'Output', tone: (i) => (i === 1 ? 'drop' : i === 2 ? 'hot' : '') }),
+    )),
+  },
+  {
     label: 'If & for',
     title: 'Loops and decisions',
     kind: 'Step',
@@ -441,6 +670,92 @@ export const lesson: Lesson = {
         arrow('3 True of 4'),
         callout('right / len(labels) = 3 / 4 = <strong>0.75</strong>', 'keep'),
         output(OUT_FUNC, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Function tricks',
+    title: 'Defaults, *args, **kwargs, lambda and one famous bug',
+    kind: 'Step',
+    body: [
+      'A parameter can have a <strong>default</strong>: <code>def train(model, lr=0.001, epochs=10)</code> works with just a model, and you name only what you change. <code>*args</code> collects any number of extra values into a <strong>tuple</strong>, and <code>**kwargs</code> collects named options into a <strong>dict</strong> (first output line). The other way round, <code>**cfg</code> spreads a dict back out into named arguments, so a config dict can feed a function directly.',
+      'A <strong>lambda</strong> is a tiny function with no name, written in one line. Its most common use is <code>key=</code>: <code>sorted(runs, key=lambda r: r[1], reverse=True)</code> sorts the runs by their score, and <code>max(runs, key=…)</code> picks the best one, “b”.',
+      'The bug: a default is made <strong>once</strong>, when Python reads the <code>def</code>, not on every call. So <code>seen=[]</code> is one list shared by every call: the second call still sees the 1 from the first, and both print <code>[1, 2]</code>. The fix is <code>seen=None</code> and a new list inside. This is one of the most asked Python interview questions.',
+    ],
+    example: { steps: [
+      'log(1, 2, lr=0.1) → args = (1, 2), kwargs = {\'lr\': 0.1}.',
+      'train("mlp", **{"lr": 0.01, "epochs": 3}) → lr=0.01, epochs=3.',
+      'Sort by score, highest first: b 0.93, a 0.81, c 0.77; max → <strong>b</strong>.',
+      'add_bad(1), add_bad(2) → <strong>[1, 2] [1, 2]</strong>: one shared list. add_ok → [1] [2].',
+    ] },
+    note: { title: 'In AI', text: 'Libraries pass **kwargs everywhere: model(**inputs) in Hugging Face spreads a dict of tensors into named arguments. key=lambda is how you sort runs, results or retrieved chunks by score.' },
+    plain: [
+      { term: 'default value', means: 'A value a parameter takes when the caller leaves it out: lr=0.001.', everyday: 'Coffee comes with milk unless you say “black”.', ai: 'Training functions take dozens of options; defaults let you change only one or two.' },
+      { term: '*args / **kwargs', means: '*args gathers extra values into a tuple; **kwargs gathers named options into a dict. ** also spreads a dict out into named arguments.', everyday: 'A bag that takes however many items you hand over, with labels on some.', ai: 'model(**batch) passes input_ids and attention_mask by name in one go.' },
+      { term: 'lambda', means: 'A one-line function with no name: lambda r: r[1] returns the second item of r.', everyday: 'A sticky note with one quick instruction instead of a full recipe card.', ai: 'sorted(chunks, key=lambda c: c.score) ranks retrieved chunks.' },
+      { term: 'mutable default bug', means: 'A list or dict as a default is created once and shared by every call; use None and make a new one inside.', everyday: 'One shared shopping basket left at the door: every shopper adds to the same one.', ai: 'A cache or history list as a default silently leaks data between requests.' },
+    ],
+    lines: span(code, '# *args', 'def add(x'),
+    facts: [
+      { label: 'args', value: '(1, 2)', hint: 'tuple' },
+      { label: 'kwargs', value: "{'lr': 0.1}", hint: 'dict' },
+      { label: 'Best run', value: 'b · 0.93' },
+      { label: 'add_bad(2)', value: '[1, 2]', hot: true },
+    ],
+    view: () => col(
+      codeBox(PY_FN, 'python', 'train.py'),
+      row(
+        table({ title: 'call → what the function gets', cols: ['call', 'result'], wave: true,
+          rows: [['log(1, 2, lr=0.1)', "(1, 2) {'lr': 0.1}"], ['train("mlp", **cfg)', 'lr=0.01, epochs=3'], ['sorted(…, key=lambda r: r[1])', 'b, a, c'],
+            ['add_bad(1), add_bad(2)', '[1, 2] [1, 2]'], ['add_ok(1), add_ok(2)', '[1] [2]']],
+          rowTone: (i) => (i === 3 ? 'drop' : i === 4 ? 'keep' : '') }),
+        output(OUT_FN, { title: 'Output', tone: (i) => (i === 4 ? 'drop' : i === 5 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Decorators',
+    title: 'Decorators and type hints: wrap a function, label its types',
+    kind: 'Step',
+    body: [
+      'Functions are values: you can pass one to another function and get a new one back. A <strong>decorator</strong> does exactly that. <code>timed(fn)</code> builds a <code>wrapper</code> that starts a clock, calls the real function, prints how long it took and returns the result. Writing <code>@timed</code> above a <code>def</code> is short for <code>embed = timed(embed)</code>.',
+      'The wrapper takes <code>*args, **kwargs</code> so it fits any function, and <code>@wraps(fn)</code> keeps the real name, so <code>embed.__name__</code> still says “embed”. The run took 50 ms, the 0.05 s sleep that stands in for a slow model call.',
+      '<strong>Type hints</strong> like <code>texts: list[str]</code> and <code>-&gt; list[int]</code> say what goes in and what comes out. Python does not check them when it runs; they are for you, your editor and tools like mypy (the same idea as TypeScript, which you know). They are stored in <code>__annotations__</code> (last output line).',
+    ],
+    example: { steps: [
+      'Python reads @timed → embed now points at wrapper.',
+      'embed(["hi", "hello"]) → wrapper starts the clock → real embed → [2, 5].',
+      'wrapper prints “embed took 50 ms”, then returns [2, 5].',
+      'embed.__name__ → <strong>embed</strong>, thanks to @wraps.',
+    ] },
+    note: { title: 'In AI', text: 'You meet decorators daily: @torch.no_grad() turns off gradient tracking, FastAPI’s @app.post("/chat") makes a function an API route, @lru_cache remembers answers, and retry libraries wrap model calls. Pydantic and FastAPI read type hints to check JSON.' },
+    plain: [
+      { term: 'decorator (@)', means: 'A function that takes a function and returns a wrapped version; @name above a def applies it.', everyday: 'Gift wrap: the present inside is the same, the wrapping adds something around it.', ai: '@torch.no_grad() wraps an evaluation function so it uses less memory.' },
+      { term: 'wrapper', means: 'The inner function a decorator returns; it runs extra code before and after calling the real one.', everyday: 'A receptionist who notes the time, then lets you into the meeting.', ai: 'Timing, logging, caching and retrying model calls are all wrappers.' },
+      { term: 'type hint', means: 'A label on a parameter or return value saying its type; Python does not enforce it.', everyday: 'A sign on a bin saying “paper only”: helpful, but nobody stops you.', ai: 'FastAPI and Pydantic use hints to check the JSON your API receives.' },
+      { term: '__name__', means: 'The name a function was defined with; @wraps copies it onto the wrapper.', everyday: 'The name badge stays on, even under the gift wrap.', ai: 'Logs and error messages show the right function name.' },
+    ],
+    lines: span(code, '# decorators', 'return [len(t)'),
+    facts: [
+      { label: 'embed(["hi", "hello"])', value: '[2, 5]' },
+      { label: 'Time', value: '50 ms', hint: 'printed by the wrapper' },
+      { label: '@timed means', value: 'embed = timed(embed)', hot: true },
+      { label: 'Hints', value: 'list[str] → list[int]' },
+    ],
+    view: () => col(
+      row(
+        callout('embed(texts)', 'a'),
+        arrow('@timed'),
+        callout('wrapper: <strong>start clock</strong>', 'b'),
+        arrow('call'),
+        callout('real embed → [2, 5]', 'a'),
+        arrow('back'),
+        callout('print time, <strong>return [2, 5]</strong>', 'keep'),
+      ),
+      row(
+        codeBox(PY_DECO, 'python', 'timed.py'),
+        arrow('run'),
+        output(OUT_DECO, { title: 'Output', tone: (i) => (i === 0 ? 'b' : i === 1 ? 'keep' : '') }),
       ),
     ),
   },
@@ -675,6 +990,44 @@ export const lesson: Lesson = {
         arrow('run'),
         output(OUT_GEN, { title: 'Output', tone: (i) => (i < 3 ? batchTone(i * 4) : i === 3 ? 'hot' : '') }),
       ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about Python',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose output proves it.',
+      'The most asked are 2 (mutable versus immutable), 4 (shallow versus deep copy), 5 (the default list bug) and 7 (decorators). For an AI role, also expect 10: why Python is fast enough for AI when the GIL exists.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a value from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Don’t use is to compare numbers or strings. It checks for the same object, not the same value, and can give different answers for equal values. Use ==, and keep is for None.' },
+    view: () => row(col(...PY_QA.slice(0, 5)), col(...PY_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise in your own editor before you look at the output. The answers were printed by running the solutions (the last part of the code panel); each runs on its own.',
+      'Exercise 4 joins three steps at once: *args and **kwargs, decorators and try / except. Exercise 5 shows why data loaders use generators: the list takes about 8.4 MB, the generator 200 bytes, and both add up to the same total.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Write the code without looking at the solution.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Make the retry decorator wait 2 ** attempt seconds between tries, like step 13, and take the errors to catch as a parameter: @retry(times=3, on=(TimeoutError, ConnectionError)).' },
+    lines: span(code, '# practice', 'print("P5"'),
+    view: () => row(
+      col(...PY_PRACTICE_CARDS),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 3 || i === 4 ? 'drop' : i === 5 ? 'keep' : i === 6 ? 'hot' : '') })),
     ),
   },
   ],
