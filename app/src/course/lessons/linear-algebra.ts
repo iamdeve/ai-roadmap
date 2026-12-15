@@ -1,15 +1,60 @@
 // 01 · Linear Algebra: vectors, adding and scaling, length, similarity,
 // matrices, row · vector, matrix · vector, matrix · matrix, transforms,
-// eigenvectors, a neural-network layer.
+// eigenvectors, transpose / inverse / determinant / rank and batches, a
+// neural-network layer, then ten interview questions and five practice exercises.
 //
 // Drawn as flat 2D diagrams: a vector is a row of boxes with its index
 // numbers, a matrix is a grid with row and column numbers, geometry is drawn
 // on a real coordinate plane. Every output below was printed by NumPy 1.25 on
-// Python 3.11 (run, not typed).
+// Python 3.11 (run, not typed); the inverse step and the practice ran with
+// NumPy 2.5.5 on Python 3.13.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
 import { arrow, callout, cells, code as codeBox, col, output, plane, row, table, type Tone } from '../views';
+
+// ---------------------------------------------------------------- practice solutions (ran with Python 3.13, NumPy 2.5.5)
+const PY_PRACTICE = `import numpy as np
+
+# P1. dot product, length and cosine by hand
+a, b = np.array([1, 2, 2]), np.array([2, 0, 1])
+print("P1 dot", a @ b, "lengths", np.linalg.norm(a), round(float(np.linalg.norm(b)), 3),
+      "cosine", round(float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b))), 3))
+
+# P2. will the shapes fit?
+X = np.zeros((32, 784))        # a batch of 32 images, 784 pixels each
+W = np.zeros((784, 128))
+print("P2 X @ W", (X @ W).shape)
+try:
+    W @ X
+except ValueError:
+    print("P2 W @ X fails: inner sizes", W.shape[1], "and", X.shape[0], "differ")
+
+# P3. matrix times vector by hand
+M = np.array([[2, 0, 1], [1, 3, 0]])
+v = np.array([1, 2, 3])
+print("P3 M @ v", M @ v)
+
+# P4. solve a system: 2 apples + 1 banana cost 5, 1 apple + 3 bananas cost 10
+A = np.array([[2, 1], [1, 3]])
+cost = np.array([5, 10])
+print("P4 apple, banana", np.linalg.solve(A, cost))
+
+# P5. a rotation keeps length; find the nearest word
+R = np.array([[0, -1], [1, 0]])          # turn 90 degrees
+p = np.array([3, 4])
+print("P5 rotated", R @ p, "length before", np.linalg.norm(p), "after", np.linalg.norm(R @ p))
+words = {"king": [0.9, 0.4], "queen": [0.8, 0.55], "apple": [-0.2, 0.95], "car": [0.1, -0.9]}
+q = np.array([0.85, 0.5])
+cos = {w: float(q @ np.array(e) / (np.linalg.norm(q) * np.linalg.norm(e))) for w, e in words.items()}
+print("P5 nearest to the query:", max(cos, key=cos.get), {w: round(c, 3) for w, c in cos.items()})`;
+const OUT_PRACTICE = `P1 dot 4 lengths 3.0 2.236 cosine 0.596
+P2 X @ W (32, 128)
+P2 W @ X fails: inner sizes 128 and 32 differ
+P3 M @ v [5 7]
+P4 apple, banana [1. 3.]
+P5 rotated [-4  3] length before 5.0 after 5.0
+P5 nearest to the query: queen {'king': 0.994, 'queen': 0.998, 'apple': 0.319, 'car': -0.409}`;
 
 // ---------------------------------------------------------------- code panel
 const code = `import numpy as np
@@ -48,8 +93,18 @@ T @ np.array([1, 1])           # array([3, 1])
 # eigenvectors only stretch
 vals, vecs = np.linalg.eig(T)  # 2 and 1, along [1, 0] and [1, -1]
 
+# transpose, identity, inverse
+A.T.shape                      # (3, 2): rows become columns
+np.linalg.inv(T) @ np.array([3, 1])   # array([1., 1.]): undoes T
+np.linalg.solve(T, np.array([5, 3]))  # array([1., 3.])
+np.linalg.det(T)               # 2.0; a flattening matrix has 0
+H = X @ W.T + b                # a batch of 4 rows -> (4, 3)
+
 # a neural-network layer is the same step
-h = np.maximum(0, W @ x + b)`;
+h = np.maximum(0, W @ x + b)
+
+# practice: solutions (each runs on its own)
+${PY_PRACTICE}`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 const PY_VEC = `import numpy as np
@@ -159,6 +214,39 @@ const OUT_EIG = `[2. 1.]
 [ 1 -1]
 [1 1]`;
 
+const PY_INV = `A = np.array([[1, 2, 0], [0, 1, 3]])
+print(A.T.shape, (A @ A.T).shape, (A.T @ A).shape)
+T = np.array([[2, 1], [0, 1]])
+I = np.eye(2)
+print(I @ np.array([3, 1]))
+Tinv = np.linalg.inv(T)
+print(Tinv)
+print(Tinv @ np.array([3, 1]))          # undo the move
+print(np.linalg.det(T).round(2))
+S = np.array([[1, 2], [2, 4]])           # row 1 = 2 × row 0
+print(np.linalg.det(S).round(2), np.linalg.matrix_rank(S))
+b = np.array([5, 3])
+print(np.linalg.solve(T, b))             # x with T @ x = b
+X = np.array([[1.0, 2.0], [0.0, 1.0], [2.0, 2.0], [1.0, 0.0]])  # batch: 4 rows
+W = np.array([[1.0, -1.0], [0.5, 0.5], [0.0, 1.0]])
+bias = np.array([0.0, 1.0, -1.0])
+H = X @ W.T + bias                       # (4, 2) @ (2, 3) + (3,)
+print(H.shape)
+print(H)`;
+const OUT_INV = `(3, 2) (2, 2) (3, 3)
+[3. 1.]
+[[ 0.5 -0.5]
+ [ 0.   1. ]]
+[1. 1.]
+2.0
+0.0 1
+[1. 3.]
+(4, 3)
+[[-1.   2.5  1. ]
+ [-1.   1.5  0. ]
+ [ 0.   3.   1. ]
+ [ 1.   1.5 -1. ]]`;
+
 const PY_LAYER = `x = np.array([1.0, 2.0])            # input: 2 features
 W = np.array([[0.5, -1.0],
               [1.0,  0.5],
@@ -170,6 +258,32 @@ h = np.maximum(0, z)               # ReLU: negatives become 0
 print(h)`;
 const OUT_LAYER = `[-1.  2.  0.]
 [0. 2. 0.]`;
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const LA_QA = [
+  card('1. What is a vector, and why does AI use them?', 'An ordered list of numbers, like [3, 1, 2] (step 1). Anything a model reads becomes vectors: a row of features, an image’s pixels, a word’s embedding. Adding and scaling them works entry by entry (step 2).'),
+  card('2. What is the dot product, and what does it tell you?', 'Multiply matching entries and add: M[0] · v = 1·3 + 0·1 + 2·2 = 7 (step 6). It is large when two vectors point the same way, 0 when they are at right angles, negative when they point apart.'),
+  card('3. What is cosine similarity, and why use it for embeddings?', 'The dot product divided by both lengths, so only direction counts: from −1 to 1. king vs queen 0.98, king vs apple 0.21 (step 4). It ignores length, so a long text and a short one on the same topic still match. If vectors are normalised to length 1, cosine is just the dot product.'),
+  card('4. What is a norm?', 'A vector’s length. The L2 norm of [3, 1, 2] is √14 ≈ 3.74 (step 3); the L1 norm adds absolute values. Dividing by the norm gives a unit vector. Norms also measure the size of weights in regularisation (L1 = Lasso, L2 = Ridge).'),
+  card('5. When can you multiply two matrices, and what shape comes out?', 'The inner sizes must match: (2, 3) @ (3, 2) works and gives (2, 2) (step 8). Each cell is row i of the first · column j of the second. Order matters: A @ B is usually not B @ A.'),
+  card('6. What does a matrix do to a vector?', 'It moves it: every point lands somewhere new, and lines stay lines. T sends (1, 0) to [2, 0] and (0, 1) to [1, 1] (step 9). Its columns tell you where the basic directions go.'),
+  card('7. What are eigenvectors and eigenvalues, and where are they used?', 'Directions a matrix only stretches: T v = λ v. For T, [1, 0] stretches by 2 and [1, −1] by 1 (step 10). PCA keeps the eigenvectors of the covariance matrix with the largest eigenvalues to cut dimensions.'),
+  card('8. What is an inverse, and when does it not exist?', 'T⁻¹ undoes T: T⁻¹ @ [3, 1] = [1, 1] (step 11). It does not exist when the matrix flattens space: determinant 0, rank below full, as with S whose rows are copies. In code, use np.linalg.solve or least squares rather than inv.'),
+  card('9. Write one neural-network layer in linear algebra.', 'h = ReLU(W @ x + b): each row of W is a neuron, b shifts each score, ReLU zeroes negatives. With x = [1, 2] the output was [0, 2, 0] (step 12). For a batch, X @ W.T + b runs every row at once.'),
+  card('10. What are broadcasting, rank and low-rank, in one line each?', 'Broadcasting: NumPy stretches a smaller array to fit, such as adding a (3,) bias to every row of a (4, 3) batch. Rank: the number of independent directions a matrix keeps. Low-rank: a big matrix written as two thin ones, the idea behind LoRA fine-tuning (step 11).'),
+];
+
+const LA_PRACTICE = [
+  card('1. Dot product, length and cosine', 'a = [1, 2, 2] and b = [2, 0, 1]. Compute a · b, both lengths and the cosine similarity on paper.'),
+  card('2. Will the shapes fit?', 'A batch X is (32, 784) and weights W are (784, 128). What shape is X @ W? Why does W @ X fail?'),
+  card('3. Matrix times vector by hand', 'M = [[2, 0, 1], [1, 3, 0]] and v = [1, 2, 3]. Compute M @ v row by row.'),
+  card('4. Solve a system', '2 apples and 1 banana cost 5; 1 apple and 3 bananas cost 10. Write it as A @ x = cost and solve for each price.'),
+  card('5. Rotate, then search', 'Turn p = (3, 4) by 90° with R = [[0, −1], [1, 0]]: is its length kept? Then find the word vector nearest to the query [0.85, 0.5] by cosine similarity.'),
+  card('6. Say it out loud', 'Explain to another web developer, with no symbols, how a search box can find “cheap flights” when you typed “budget airfare”, using vectors and cosine similarity.', 'keep'),
+];
 
 // ---------------------------------------------------------------- data
 const v = [3, 1, 2];
@@ -599,6 +713,50 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Transpose + inverse',
+    title: 'Transpose, identity, inverse, and a whole batch at once',
+    kind: 'Step',
+    body: [
+      'The <strong>transpose</strong> <code>A.T</code> turns rows into columns: A is <code>(2, 3)</code>, so A.T is <code>(3, 2)</code>. You use it all the time to make shapes fit: <code>A @ A.T</code> is (2, 2) and <code>A.T @ A</code> is (3, 3).',
+      'The <strong>identity</strong> matrix <code>I</code> (<code>np.eye</code>) has 1s on the diagonal and 0s elsewhere: <code>I @ v = v</code>, like multiplying by 1. The <strong>inverse</strong> <code>T⁻¹</code> undoes T: T moved (1, 1) to [3, 1], and T⁻¹ moves [3, 1] back to [1, 1]. <code>np.linalg.solve(T, b)</code> uses the same idea to find x with <code>T @ x = b</code>: here x = [1, 3] for b = [5, 3].',
+      'Not every matrix has an inverse. In S = [[1, 2], [2, 4]] row 1 is just 2 × row 0, so S squashes the plane onto a line and the lost direction cannot come back. Its <strong>determinant</strong> (how much it scales area) is 0 and its <strong>rank</strong> (how many independent directions it keeps) is 1. T has determinant 2: it doubles areas.',
+      'A <strong>batch</strong>: stack 4 inputs as the rows of X, shape (4, 2). Then <code>X @ W.T + b</code> runs all 4 through a 3-neuron layer at once, giving (4, 3). The bias b has shape (3,) and NumPy adds it to every row by itself; that is called <strong>broadcasting</strong>.',
+    ],
+    example: { title: 'Check the inverse by hand', steps: [
+      'T⁻¹ = [[0.5, −0.5], [0, 1]].',
+      'Row 0 · [3, 1] = 0.5·3 − 0.5·1 = <strong>1</strong>. Row 1 · [3, 1] = 0·3 + 1·1 = <strong>1</strong>. Back to [1, 1].',
+      'solve(T, [5, 3]) = [1, 3]. Check: T @ [1, 3] = [2·1 + 1·3, 0·1 + 1·3] = [5, 3].',
+      'Batch shapes: (4, 2) @ (2, 3) = (4, 3), then + (3,) on every row.',
+    ] },
+    note: { title: 'In AI', text: 'Code that trains models is full of .T and batch shapes; most bugs are shape bugs. Linear regression has an exact answer, w = (XᵀX)⁻¹ Xᵀ y, and in practice it is computed with solve or least squares, never by forming the inverse, because that is slower and less accurate.' },
+    plain: [
+      { term: 'transpose (A.T)', means: 'The same numbers with rows and columns swapped: shape (2, 3) becomes (3, 2).', everyday: 'Turning a timetable so days run down instead of across.', ai: 'Fits shapes together, as in X @ W.T for a whole batch.' },
+      { term: 'identity and inverse', means: 'I leaves every vector as it is. T⁻¹ undoes T, so T⁻¹ @ T = I.', everyday: 'Walking 3 steps forward, then 3 steps back.', ai: 'Behind exact solutions such as linear regression’s formula.' },
+      { term: 'determinant / singular', means: 'The determinant says how much a matrix scales area; 0 means it flattens space and has no inverse (singular).', everyday: 'A shadow on a wall: you cannot rebuild the 3D shape from it.', ai: 'Two copies of one feature make XᵀX singular, so regression has no single answer.' },
+      { term: 'rank', means: 'How many independent directions a matrix keeps. S has rank 1: every output lies on one line.', everyday: 'Price in euros and price in dollars are really one column of information.', ai: 'LoRA fine-tunes LLMs with low-rank updates: small matrices that change few directions.' },
+    ],
+    lines: span(code, '# transpose, identity, inverse', 'X @ W.T + b'),
+    facts: [
+      { label: 'A.T', value: '(3, 2)' },
+      { label: 'T⁻¹ @ [3, 1]', value: '[1, 1]', hot: true },
+      { label: 'det(T), det(S)', value: '2, 0' },
+      { label: 'Batch out', value: '(4, 3)' },
+    ],
+    view: () => col(
+      row(
+        table({ title: 'T', sub: 'moves (1, 1) → [3, 1]', cols: ['0', '1'], lead: rowName, rows: T }),
+        arrow('inverse'),
+        table({ title: 'T⁻¹', sub: 'moves [3, 1] → [1, 1]', cols: ['0', '1'], lead: rowName, rows: [[0.5, -0.5], [0, 1]], cellTone: () => 'keep' }),
+        table({ title: 'S', sub: 'det 0 · rank 1', cols: ['0', '1'], lead: rowName, rows: [[1, 2], [2, 4]], rowTone: (i) => (i === 1 ? 'drop' : '') }),
+        callout('row 1 of S = 2 × row 0<br>→ no inverse'),
+      ),
+      row(
+        codeBox(PY_INV, 'python', 'inverse.py'),
+        output(OUT_INV, { title: 'Output', tone: (i) => (i === 4 || i === 7 ? 'keep' : i === 6 ? 'drop' : i === 8 ? 'hot' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'A layer',
     title: 'A neural-network layer is the same maths',
     kind: 'Why it matters',
@@ -645,6 +803,44 @@ export const lesson: Lesson = {
         ),
       );
     },
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about linear algebra for AI',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
+      'For AI engineering jobs the most asked are 3 (cosine similarity, because every embedding search uses it), 5 (shapes in a matrix product) and 9 (a layer as W @ x + b). Expect to work one small example on a whiteboard.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a number from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Say the shapes out loud whenever you multiply: “(32, 784) times (784, 128) gives (32, 128)”. Interviewers listen for it, and it is how you catch your own bugs.' },
+    view: () => row(col(...LA_QA.slice(0, 5)), col(...LA_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise before you look at the output. The answers were printed by running the solutions (the last part of the code panel); they run on their own.',
+      'Exercise 5 is a tiny version of what a vector database does: score every stored vector against the query with cosine similarity and return the best. Here king and queen are close (0.994 and 0.998), so the small difference decides.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down what you expect before you run anything.',
+      'Work it out by hand or write the code yourself.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one number and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Store 1,000 random vectors of length 384 in one matrix E, normalise each row to length 1, and find the 3 nearest to a query with one line: E @ q, then argsort. Why does normalising first turn the dot product into cosine similarity?' },
+    lines: span(code, '# practice', 'P5 nearest'),
+    view: () => row(
+      col(...LA_PRACTICE),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 2 ? 'drop' : i === 4 || i === 6 ? 'keep' : '') })),
+    ),
   },
   ],
 };
