@@ -1,11 +1,16 @@
 // 03 · Pandas: Series and DataFrame, read_csv and a first look, loc / iloc,
-// boolean filters, missing values, new columns and sorting, groupby, merge,
-// text cleaning with .str and apply, value_counts, and a train / test split
-// saved as JSONL.
+// boolean filters, missing values, duplicates, concat and dtypes, new columns
+// and sorting, groupby, transform and pivot_table, merge, text cleaning with
+// .str and apply, chained assignment and speed, value_counts, and a train /
+// test split saved as JSONL; then ten interview questions and five practice
+// exercises.
 //
 // One small dataset runs through the whole lesson: 8 support tickets in
 // tickets.csv, plus customers.csv for the merge. Every output below was
-// printed by pandas 2.0.3 on Python 3.11 (run, not typed).
+// printed by pandas 2.0.3 on Python 3.11 (run, not typed); the duplicates,
+// transform, chained-assignment and practice parts ran in the same script on
+// pandas 3.1.2 with Python 3.13, which reprinted the older outputs the same
+// apart from the dtype names in df.info().
 
 import type { Lesson } from '../types';
 import { arrow, bar, callout, code as codeBox, col, dots, output, query, row, table, type Tone } from '../views';
@@ -131,6 +136,20 @@ dtype: int64
 (7, 6)
 [0, 1, 2, 3, 4, 5, 7]`;
 
+const PY_DUP = `dup = pd.concat([df, df.iloc[[0]]])
+print(len(dup), dup.duplicated().sum(), len(dup.drop_duplicates()))
+print(df.duplicated(subset=["customer"]).sum())
+big = pd.Series(["bug", "billing", "question"] * 100_000)
+cat = big.astype("category")
+print(big.memory_usage(deep=True) // 1000, "KB ->", cat.memory_usage(deep=True) // 1000, "KB")
+print(pd.to_numeric(pd.Series(["4", "five", "2"]), errors="coerce").tolist())
+print(df["date"].dt.day_name().head(3).tolist())`;
+const OUT_DUP = `8 1 7
+3
+16500 KB -> 300 KB
+[4.0, nan, 2.0]
+['Monday', 'Monday', 'Tuesday']`;
+
 const PY_NEWCOL = `df["unhappy"] = df["rating"] <= 2
 queue = df.sort_values(["rating", "date"],
                        ascending=[True, False])
@@ -155,6 +174,29 @@ label
 billing   3        1.67        3
 bug       2        2.50        1
 question  2        4.50        0`;
+
+const PY_TRANSFORM = `df["label_avg"] = df.groupby("label")["rating"].transform("mean")
+df["rank"] = df.groupby("label")["rating"].rank(method="first")
+print(df[["id", "label", "rating", "label_avg", "rank"]].round(2))
+grid = df.pivot_table(index="label", columns="unhappy",
+                      values="id", aggfunc="count", fill_value=0)
+print(grid)
+long = grid.reset_index().melt(id_vars="label", value_name="tickets")
+print(long.shape)`;
+const OUT_TRANSFORM = `   id     label  rating  label_avg  rank
+0   1       bug     2.0       2.50   1.0
+1   2   billing     1.0       1.67   1.0
+2   3  question     4.0       4.50   1.0
+3   4   billing     2.0       1.67   2.0
+4   5  question     5.0       4.50   2.0
+5   6       bug     3.0       2.50   2.0
+7   8   billing     2.0       1.67   3.0
+unhappy   False  True 
+label                 
+billing       0      3
+bug           1      1
+question      2      0
+(6, 3)`;
 
 const PY_MERGE = `customers = pd.read_csv("customers.csv")
 inner = df.merge(customers, on="customer")
@@ -195,6 +237,23 @@ const OUT_PIPE = `'Invoice shows WRONG amount'
 ['invoice', 'shows', 'wrong', 'amount']
 4`;
 
+const PY_CHAIN = `import time, warnings
+t = df.copy()
+with warnings.catch_warnings(record=True) as w:
+    warnings.simplefilter("always")
+    t[t["crash"]]["n_words"] = 0      # two brackets: a temporary copy
+print(t["n_words"].tolist(), w[0].category.__name__)
+t.loc[t["crash"], "n_words"] = 0       # one .loc: changes t
+print(t["n_words"].tolist())
+s = pd.Series(range(1_000_000))
+a = time.perf_counter(); s.apply(lambda x: x * 2)
+b = time.perf_counter(); s * 2
+c = time.perf_counter()
+print(f"apply {(b - a) * 1000:.0f} ms, vectorised {(c - b) * 1000:.1f} ms")`;
+const OUT_CHAIN = `[4, 4, 6, 4, 3, 5, 4] ChainedAssignmentError
+[0, 4, 6, 4, 3, 0, 4]
+apply 192 ms, vectorised 1.5 ms`;
+
 const PY_COUNTS = `print(df["label"].value_counts())
 print(df["label"].value_counts(normalize=True).round(2))`;
 const OUT_COUNTS = `label
@@ -222,6 +281,40 @@ const OUT_TRAIN = `{"text":"charged twice this month","label":"billing"}
 {"text":"how do i export my data?","label":"question"}
 {"text":"refund still not received","label":"billing"}
 {"text":"crash when uploading a photo","label":"bug"}`;
+const PY_PRACTICE = `raw = pd.read_csv("tickets.csv", parse_dates=["date"])
+cust = pd.read_csv("customers.csv")
+
+# P1: average rating per customer, worst first
+p1 = raw.groupby("customer")["rating"].mean().sort_values()
+print("P1", p1.round(2).to_dict())
+
+# P2: the lowest-rated ticket in each label
+p2 = raw.loc[raw.groupby("label")["rating"].idxmin(), ["label", "id"]]
+print("P2", p2.values.tolist())
+
+# P3: tickets per day, days with none shown as 0
+p3 = raw.set_index("date").resample("D").size()
+print("P3", p3.tolist(), len(p3))
+
+# P4: a duplicated key makes a merge grow rows
+bad = pd.concat([cust, pd.DataFrame({"customer": [101], "plan": ["team"]})])
+print("P4", len(raw.merge(bad, on="customer")))
+try:
+    raw.merge(bad, on="customer", validate="many_to_one")
+except pd.errors.MergeError as e:
+    print("P4", type(e).__name__)
+
+# P5: share of unhappy tickets per plan, missing plan as "unknown"
+m = raw.merge(cust, on="customer", how="left")
+m["plan"] = m["plan"].fillna("unknown")
+print("P5", m.assign(unhappy=m["rating"] <= 2).groupby("plan")["unhappy"].mean().round(2).to_dict())`;
+const OUT_PRACTICE = `P1 {101: 2.0, 102: 2.0, 105: 2.0, 103: 3.0, 104: 5.0}
+P2 [['billing', 2], ['bug', 1], ['question', 3]]
+P3 [2, 1, 1, 2, 1, 1] 6
+P4 9
+P4 MergeError
+P5 {'free': 0.67, 'pro': 0.5, 'unknown': 0.0}`;
+
 const OUT_TEST = `{"text":"invoice shows wrong amount","label":"billing"}
 {"text":"app crashes on login","label":"bug"}
 {"text":"dark mode please!","label":"question"}`;
@@ -234,12 +327,16 @@ const parts: [string, string][] = [
   ['# pick rows and columns: loc (labels), iloc (positions)', PY_SELECT],
   ['# boolean filter: keep rows where the test is True', PY_FILTER],
   ['# missing values: count, fill, drop', PY_MISSING],
+  ['# duplicates, concat and dtypes', PY_DUP],
   ['# a new column, then sort', PY_NEWCOL],
   ['# groupby + agg = SQL GROUP BY', PY_GROUP],
+  ['# transform keeps every row; pivot_table makes a grid', PY_TRANSFORM],
   ['# merge = SQL JOIN', PY_MERGE],
   ['# clean text with .str and apply', PY_TEXT],
+  ['# one .loc, not two brackets; vectorise, not apply', PY_CHAIN],
   ['# label balance', PY_COUNTS],
   ['# AI-ready: split, then save', PY_SPLIT],
+  ['# practice: solutions (each part reads the raw files again)', PY_PRACTICE],
 ];
 const code = parts.map(([h, s]) => `${h}\n${s}`).join('\n\n');
 /** Code-panel lines of part k (its comment line and its snippet). */
@@ -248,6 +345,32 @@ function block(k: number): number[] {
   for (let i = 0; i < k; i += 1) start += parts[i][1].split('\n').length + 2;
   return Array.from({ length: parts[k][1].split('\n').length + 1 }, (_, i) => start + i);
 }
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const PD_QA = [
+  card('1. Series versus DataFrame?', 'A Series is one labelled column of one dtype; a DataFrame is a table of Series that share one index. df["rating"] is a Series of shape (8,); df is (8, 6) (step 1).'),
+  card('2. loc versus iloc?', 'loc picks by label and includes the end: loc[1:3] gives rows 1, 2 and 3. iloc picks by position and stops before the end, like Python: iloc[1:3] gives 2 rows (step 3).'),
+  card('3. How do you handle missing values?', 'First count them with isna().sum(). Then decide per column: drop rows that are useless without the value (text), fill numbers with the median, which outliers do not pull (rating → 2.0). Fill using training data only, so nothing leaks from the test set (step 5).'),
+  card('4. What is the difference between agg, transform and apply on a groupby?', 'agg returns one row per group (3 rows). transform returns one value per original row, so it can become a new column (7 rows). apply runs any function per group and is the slowest and most flexible (steps 8 and 9).'),
+  card('5. merge, join and concat: what is each for?', 'merge matches rows on key columns, like SQL JOIN, with how="inner", "left", "right" or "outer". join is merge on the index. concat just stacks frames by rows or columns, with no key matching (steps 6 and 10).'),
+  card('6. Why did a merge give you more rows than you started with?', 'The key is repeated on the right side, so each match is copied: one customer with two plans turned 8 tickets into 9 rows. Check the key is unique first, or pass validate="many_to_one" so pandas raises a MergeError (practice 4).'),
+  card('7. What is SettingWithCopyWarning, or ChainedAssignmentError?', 'You set a value through two indexing steps, df[mask]["col"] = x, which changes a temporary copy and not df. Use one .loc[mask, "col"] = x on the frame itself, and .copy() when you slice something you plan to edit (step 12).'),
+  card('8. Why avoid .apply and loops, and what do you use instead?', 'apply calls Python once per row: 192 ms for a million numbers versus 1.5 ms for s * 2. Use column maths, the .str and .dt accessors, np.where and map with a dict; keep apply for rules with no vectorised form (step 12).'),
+  card('9. How do you make a big DataFrame use less memory?', 'Pick dtypes on purpose: category for repeated text (16,500 KB → 300 KB), smaller ints and float32 for numbers, and read only the columns you need with usecols. For files bigger than memory, read in chunks or use a columnar format like Parquet (step 6).'),
+  card('10. How do you split a labelled dataset without leakage?', 'De-duplicate first, then split; keep every class in both parts, as groupby("label").sample did; and fit fillna values, scalers and encoders on the training part only. A random split by row also leaks when one user has many rows: split by user instead (steps 6 and 14).'),
+];
+
+const PD_PRACTICE_CARDS = [
+  card('1. Worst customers', 'From the raw tickets, average the rating per customer and sort worst first. What happens to customer 101’s missing rating?'),
+  card('2. The worst ticket per label', 'For each label, find the id of the lowest-rated ticket using groupby and idxmin.'),
+  card('3. Tickets per day', 'Count tickets per calendar day from 2 to 7 November, showing days with no tickets as 0. Hint: set the date as the index and resample.'),
+  card('4. A merge that grows', 'Add a second plan for customer 101 to customers, merge it with the tickets, and count the rows. Then make pandas refuse the merge with validate.'),
+  card('5. Unhappy share per plan', 'Merge tickets with customers (keeping every ticket), call a missing plan “unknown”, and work out the share of tickets rated 2 or less per plan.'),
+  card('6. Say it out loud', 'Explain to a junior developer why df[df["crash"]]["n_words"] = 0 changes nothing, and write the one-line fix.', 'keep'),
+];
 
 // ---------------------------------------------------------------- views data
 const idx = (i: number) => String(i);
@@ -476,6 +599,45 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Duplicates & types',
+    title: 'Duplicates, concat and the right dtype',
+    kind: 'Step',
+    body: [
+      '<code>pd.concat([a, b])</code> stacks frames on top of each other (add <code>axis=1</code> to put them side by side). Stacking <code>df</code> with a copy of its first row makes 8 rows, and <code>duplicated()</code> finds the 1 repeat; <code>drop_duplicates()</code> brings it back to 7. With <code>subset=["customer"]</code> it checks only that column: 3 customers wrote more than once.',
+      'The right <strong>dtype</strong> saves memory and catches errors. 300,000 labels stored as text take about 16,500 KB; as <code>category</code> (each label stored once, then small codes) about 300 KB. <code>pd.to_numeric(…, errors="coerce")</code> turns text that is not a number, like “five”, into NaN instead of crashing.',
+      'A real date column unlocks the <code>.dt</code> helpers: <code>.dt.day_name()</code>, <code>.dt.month</code>, <code>.dt.hour</code>. That is why <code>read_csv</code> was given <code>parse_dates=["date"]</code> in step 1.',
+    ],
+    example: { steps: [
+      'concat(df, first row) → <strong>8</strong> rows; duplicated().sum() → 1; drop_duplicates() → 7.',
+      'duplicated(subset=["customer"]) → 3: customers 101, 102 and 103 each appear a second time.',
+      '["4", "five", "2"] → to_numeric with coerce → [4.0, nan, 2.0].',
+      'Dates 2026-11-02, 2026-11-02, 2026-11-03 → Monday, Monday, Tuesday.',
+    ] },
+    note: { title: 'In AI', text: 'Repeated rows that land in both train and test make a model look better than it is (leakage), so de-duplicate before you split. Category dtypes also feed straight into one-hot encoding and tree models.' },
+    plain: [
+      { term: 'concat', means: 'Joins frames end to end (rows) or side by side (axis=1), matching columns by name.', everyday: 'Stapling this month’s sheet under last month’s.', ai: 'Combining data files from several sources into one training set.' },
+      { term: 'duplicated / drop_duplicates', means: 'Marks rows already seen above; drops them, keeping the first.', everyday: 'Crossing out the second copy of the same form.', ai: 'Removes repeated examples so they cannot leak across the split.' },
+      { term: 'category dtype', means: 'Stores each distinct value once and the column as small codes.', everyday: 'Writing “B” for billing in a long log, with a key at the top.', ai: 'Saves memory on big label columns; many models accept it directly.' },
+      { term: 'errors="coerce"', means: 'Turns values that cannot be converted into NaN instead of raising an error.', everyday: 'Marking an unreadable answer as blank rather than stopping the marking.', ai: 'Cleans scraped numbers like “N/A” or “five” in one line.' },
+    ],
+    lines: block(5),
+    facts: [
+      { label: 'After concat', value: '8 rows' },
+      { label: 'Duplicates', value: '1', hot: true },
+      { label: 'text → category', value: '16,500 → 300 KB' },
+      { label: '"five"', value: 'NaN', hint: 'coerce' },
+    ],
+    view: () => row(
+      table({ title: 'pd.concat([df, df.iloc[[0]]])', sub: 'the last row repeats row 0', cols: ['id', 'text', 'rating'], wave: true,
+        rows: [[1, 'App crashes on login', '2.0'], [2, 'Charged twice this month', '1.0'], [3, 'How do I export my data?', '4.0'], ['…', '…', '…'], [1, 'App crashes on login', '2.0']],
+        rowTone: (i) => (i === 4 ? 'drop' : i === 0 ? 'hot' : '') }),
+      col(
+        codeBox(PY_DUP, 'python', 'tickets.py'),
+        output(OUT_DUP, { title: 'Output', tone: (i) => (i === 0 ? 'hot' : i === 2 ? 'keep' : i === 3 ? 'null' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'New column & sort',
     title: 'A new column, then sort_values',
     kind: 'Step',
@@ -495,7 +657,7 @@ export const lesson: Lesson = {
       { term: 'vectorised', means: 'One operation runs on the whole column at once, with no Python loop.', everyday: 'A stamp that marks every page in one press, not page by page.', ai: 'Fast enough for millions of rows; a Python for-loop would be much slower.' },
       { term: 'sort_values(…, ascending=…)', means: 'Sorts rows by columns; ascending=True puts small first, False puts large (or newest) first.', everyday: 'Sorting emails by priority, then newest first.', ai: 'Sorting by model score shows the most and least confident predictions.' },
     ],
-    lines: block(5),
+    lines: block(6),
     facts: [
       { label: 'New column', value: 'unhappy', hint: 'bool', hot: true },
       { label: 'Unhappy', value: '4 of 7' },
@@ -532,7 +694,7 @@ export const lesson: Lesson = {
       { term: 'agg', means: 'Turns each group into one row with summary values; name=("column", "function").', everyday: 'For each pile of receipts: how many, and the average amount.', ai: 'Counts and mean scores per class, per user or per day.' },
       { term: 'count / mean / sum', means: 'count: how many values (NaN skipped). mean: the average. sum: the total; for True / False, the number of Trues.', everyday: 'Marks 1, 2, 2: count 3, mean 1.67, sum 5.', ai: 'sum of a “correct” column per group is the number right in that group.' },
     ],
-    lines: block(6),
+    lines: block(7),
     facts: [
       { label: 'Groups', value: '3' },
       { label: 'billing', value: 'n 3 · 1.67', hint: 'all unhappy', hot: true },
@@ -549,6 +711,50 @@ export const lesson: Lesson = {
           rowTone: (i) => labelTone(groupRows[i][0] as string), colTone: (j) => (j === 0 ? 'hot' : '') }),
         arrow('one row per pile'),
         output(OUT_GROUP, { title: 'Output', tone: (i) => (i === 2 ? 'a' : i === 3 ? 'b' : i === 4 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'transform & pivot',
+    title: 'transform keeps every row; pivot_table makes a grid',
+    kind: 'Concept',
+    body: [
+      '<code>agg</code> shrinks each group to one row. <code>transform</code> computes the same group value but hands it back to <strong>every row</strong> of the group, so the result lines up with <code>df</code> and can be a new column. Each billing ticket gets <code>label_avg</code> 1.67. <code>rank</code> works the same way: 1, 2, 3 within each label.',
+      '<code>pivot_table</code> turns two columns into a <strong>grid</strong>: labels down the side, unhappy False / True across the top, a count in each cell. It is a spreadsheet pivot table, and the same as <code>pd.crosstab</code> here.',
+      '<code>melt</code> does the reverse: wide back to long, one row per (label, unhappy) pair, 3 × 2 = 6 rows. Plotting libraries and many models want the long shape.',
+    ],
+    example: { steps: [
+      'billing ratings 1.0, 2.0, 2.0 → mean 1.67, written on all 3 billing rows.',
+      'Ticket 8 is the third billing ticket by rating, so its rank is <strong>3.0</strong>.',
+      'Grid: billing 0 happy, 3 unhappy; bug 1 and 1; question 2 and 0.',
+      'melt → shape <strong>(6, 3)</strong>: label, unhappy, tickets.',
+    ] },
+    note: { title: 'In AI', text: 'transform builds features like “this user’s average rating” or “difference from the group mean” on every row. A pivot of true label by predicted label is a confusion matrix.' },
+    plain: [
+      { term: 'transform', means: 'Runs a group calculation and returns one value per original row, not per group.', everyday: 'Writing the class average next to every student’s mark.', ai: 'Group features: a user’s mean spend on each of their orders.' },
+      { term: 'rank', means: 'The position of each value in order, 1 for the smallest; method="first" breaks ties by order of appearance.', everyday: 'Places in a race: 1st, 2nd, 3rd.', ai: 'Ranking items per user for recommendations.' },
+      { term: 'pivot_table', means: 'A grid with one column’s values down the side, another’s across the top and a summary in each cell.', everyday: 'A spreadsheet pivot table of sales by shop and month.', ai: 'pivot of true vs predicted labels gives a confusion matrix.' },
+      { term: 'melt', means: 'Turns a wide grid back into a long table, one row per cell.', everyday: 'Rewriting a timetable grid as a list of “day, slot, class”.', ai: 'Long format is what seaborn and many feature pipelines expect.' },
+    ],
+    lines: block(8),
+    facts: [
+      { label: 'agg', value: '3 rows' },
+      { label: 'transform', value: '7 rows', hint: 'one per ticket', hot: true },
+      { label: 'Grid', value: '3 × 2' },
+      { label: 'melt shape', value: '(6, 3)' },
+    ],
+    view: () => col(
+      row(
+        table({ title: 'transform("mean")', sub: 'the group value on every row', cols: ['id', 'label', 'rating', 'label_avg', 'rank'], wave: true,
+          rows: [[1, 'bug', '2.0', '2.50', '1.0'], [2, 'billing', '1.0', '1.67', '1.0'], [3, 'question', '4.0', '4.50', '1.0'], [4, 'billing', '2.0', '1.67', '2.0'], [5, 'question', '5.0', '4.50', '2.0'], [6, 'bug', '3.0', '2.50', '2.0'], [8, 'billing', '2.0', '1.67', '3.0']],
+          rowTone: (i) => labelTone(['bug', 'billing', 'question', 'billing', 'question', 'bug', 'billing'][i]), colTone: (j) => (j === 3 ? 'hot' : '') }),
+        arrow('pivot_table'),
+        table({ title: 'grid', sub: 'count of tickets', cols: ['unhappy False', 'unhappy True'], lead: (i) => ['billing', 'bug', 'question'][i], rows: [[0, 3], [1, 1], [2, 0]], wave: true,
+          cellTone: (i, j) => (i === 0 && j === 1 ? 'drop' : '') }),
+      ),
+      row(
+        codeBox(PY_TRANSFORM, 'python', 'tickets.py'),
+        output(OUT_TRANSFORM, { title: 'Output', tone: (i) => (i === 2 || i === 4 || i === 7 ? 'a' : i === 13 ? 'keep' : '') }),
       ),
     ),
   },
@@ -573,7 +779,7 @@ export const lesson: Lesson = {
       { term: 'inner / left', means: 'inner keeps only rows that found a match; left keeps every row of the left table and fills NaN.', everyday: 'Inner: only pupils who sat the test. Left: the whole class, blank mark for absentees.', ai: 'A left merge shows which examples have no label yet (NaN).' },
       { term: 'key', means: 'The column used to match rows across tables, here customer.', everyday: 'A customer number printed on both the order and the account.', ai: 'Ids link examples, labels and predictions stored in different files.' },
     ],
-    lines: block(7),
+    lines: block(9),
     facts: [
       { label: 'Tickets', value: '7' },
       { label: 'Customers', value: '4' },
@@ -616,7 +822,7 @@ export const lesson: Lesson = {
       { term: 'strip / lower / split', means: 'strip: remove spaces at both ends. lower: lower case. split: cut into a list of words at the spaces.', everyday: 'Tidying a name tag, then cutting a sentence into word cards.', ai: 'Simple normalisation and a rough word count before real tokenisation.' },
       { term: 'apply / lambda', means: 'apply calls a function on each value. lambda t: … is a one-line function with no name.', everyday: 'Asking one helper to check every ticket with the same question.', ai: 'Custom rules: flag tickets that mention “refund”, or label data by keyword.' },
     ],
-    lines: block(8),
+    lines: block(10),
     facts: [
       { label: 'Ticket 8', value: '4 words' },
       { label: 'Longest', value: '6 words', hint: 'ticket 3' },
@@ -630,6 +836,49 @@ export const lesson: Lesson = {
           output(OUT_PIPE, { title: 'Output', tone: (i) => (i === 3 ? 'hot' : '') }),
         ),
         output(OUT_TEXT, { title: 'Output', tone: (i) => (i === 7 ? 'hot' : i === 1 || i === 6 ? 'b' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Chained & speed',
+    title: 'Chained assignment, and why .apply is slow',
+    kind: 'Step',
+    body: [
+      '<code>t[t["crash"]]["n_words"] = 0</code> looks like it sets two cells, but it does <strong>nothing</strong> to <code>t</code>. The first bracket makes a temporary copy, and the second sets the value on that copy, which is then thrown away. pandas 3 warns with <strong>ChainedAssignmentError</strong> (older versions said SettingWithCopyWarning).',
+      'The fix is one <code>.loc</code> with both parts at once: <code>t.loc[t["crash"], "n_words"] = 0</code>. The crash rows, ids 1 and 6, now show 0. Use <code>.copy()</code> when you take a slice you plan to change, so it is clear which frame you mean.',
+      '<code>.apply</code> with a lambda calls Python once per row. Doubling a million numbers took <strong>192 ms</strong> with apply and <strong>1.5 ms</strong> as <code>s * 2</code> (one run here). Reach for column maths, <code>.str</code>, <code>.dt</code> and <code>np.where</code> first; keep apply for logic that has no vectorised form.',
+    ],
+    example: { steps: [
+      'Two brackets → n_words stays [4, 4, 6, 4, 3, 5, 4], with a ChainedAssignmentError warning.',
+      'One .loc → [<strong>0</strong>, 4, 6, 4, 3, <strong>0</strong>, 4].',
+      'apply: 1,000,000 Python calls → 192 ms. s * 2 → 1.5 ms, about 130× faster.',
+      'Timings change from run to run and machine to machine; the gap does not.',
+    ] },
+    note: { title: 'In AI', text: 'Feature pipelines run over millions of rows, so a row-by-row apply can turn a minute into an hour. A chained-assignment bug is worse: the label you thought you fixed is still wrong, and nothing crashes.' },
+    plain: [
+      { term: 'chained assignment', means: 'Setting a value through two indexing steps in a row, df[a][b] = x; it may change a copy only.', everyday: 'Correcting a photocopy and expecting the original to change.', ai: 'A silent bug that leaves bad labels in your training data.' },
+      { term: 'copy-on-write', means: 'pandas 3’s rule: every selection acts as a copy until you change the original directly.', everyday: 'Each person gets their own copy of a form to fill in.', ai: 'Makes data cleaning predictable: only .loc on the frame itself changes it.' },
+      { term: '.apply', means: 'Calls a Python function once per value or row.', everyday: 'Checking every form by hand instead of with a stamp.', ai: 'Fine for odd rules on small data; slow on millions of rows.' },
+    ],
+    lines: block(11),
+    facts: [
+      { label: 'Two brackets', value: 'no change', hint: 'warning' },
+      { label: 'One .loc', value: 'changes t', hot: true },
+      { label: 'apply', value: '192 ms' },
+      { label: 's * 2', value: '1.5 ms', hint: 'one run' },
+    ],
+    view: () => row(
+      col(
+        table({ title: 'two ways to set n_words = 0 on crash rows', cols: ['write', 'result'], wave: true,
+          rows: [['t[t["crash"]]["n_words"] = 0', 'unchanged + warning'], ['t.loc[t["crash"], "n_words"] = 0', 'ids 1 and 6 → 0']],
+          rowTone: (i) => (i === 0 ? 'drop' : 'keep') }),
+        table({ title: 'double 1,000,000 numbers', sub: 'one run', cols: ['way', 'time'], wave: true,
+          rows: [['s.apply(lambda x: x * 2)', '192 ms'], ['s * 2', '1.5 ms']], rowTone: (i) => (i === 1 ? 'keep' : ''),
+          check: { head: '', cell: (i) => (i === 0 ? bar(1, '', 'null') : bar(1.5 / 192, '', 'keep')) } }),
+      ),
+      col(
+        codeBox(PY_CHAIN, 'python', 'tickets.py'),
+        output(OUT_CHAIN, { title: 'Output', tone: (i) => (i === 0 ? 'drop' : i === 1 || i === 2 ? 'keep' : '') }),
       ),
     ),
   },
@@ -653,7 +902,7 @@ export const lesson: Lesson = {
       { term: 'normalize=True', means: 'Divides each count by the total, so you get shares that add up to 1.', everyday: '3 of 7 votes = 0.43, or 43%.', ai: 'The share of the biggest class is the accuracy of a dumb baseline.' },
       { term: 'class balance', means: 'Whether each label has a similar number of examples.', everyday: 'A quiz with 95 “true” answers and 5 “false”: guessing “true” scores 95%.', ai: 'Imbalanced data makes accuracy misleading; check it first.' },
     ],
-    lines: block(9),
+    lines: block(12),
     facts: [
       { label: 'billing', value: '3', hint: '0.43', hot: true },
       { label: 'bug', value: '2', hint: '0.29' },
@@ -696,7 +945,7 @@ export const lesson: Lesson = {
       { term: 'random_state', means: 'A fixed seed for the random generator: the same seed gives the same “random” pick.', everyday: 'Shuffling cards the exact same way every time.', ai: 'Makes splits and experiments repeatable.' },
       { term: 'JSONL', means: 'A text file with one JSON object on each line.', everyday: 'A notebook with one filled-in form per line.', ai: 'The common format for fine-tuning data, eval sets and batch API jobs.' },
     ],
-    lines: block(10),
+    lines: block(13),
     facts: [
       { label: 'Train', value: '4 rows', hint: 'ids 2, 3, 4, 6', hot: true },
       { label: 'Test', value: '3 rows', hint: 'one per label' },
@@ -715,6 +964,44 @@ export const lesson: Lesson = {
         output(OUT_TEST, { title: 'test.jsonl', tone: () => 'b' }),
       ),
       callout(`Output: <code>${OUT_SPLIT}</code> (train rows, test rows). Train green, test blue.`, 'keep'),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about pandas',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose output proves it.',
+      'The most asked are 2 (loc versus iloc), 3 (missing values), 4 (agg, transform, apply) and 7 (chained assignment). For a data or AI role, expect 6 and 10: a merge that grows rows and a split that leaks are the two most common silent bugs.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example with a value from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'Many interviews give you a small table and ask for the pandas and the SQL. Practise saying both: groupby + agg is GROUP BY, merge is JOIN, a boolean filter is WHERE, and a filter after groupby is HAVING.' },
+    view: () => row(col(...PD_QA.slice(0, 5)), col(...PD_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise in your own editor before you look at the output. Each starts again from the raw tickets.csv and customers.csv, and the answers were printed by running the solutions (the last part of the code panel) with pandas 3.1 on Python 3.13.',
+      'Two answers have a catch worth saying in an interview. In exercise 1, customer 101’s mean is 2.0 because mean skips the missing rating. In exercise 5, the missing rating counts as not unhappy, because NaN <= 2 is False.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Write down how many rows you expect before you run anything.',
+      'Write the code without looking at the solution.',
+      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Change one thing and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Build a confusion matrix with pd.crosstab: pretend a model predicted bug for every ticket containing “crash”, billing for “charged”, “refund” or “invoice”, and question otherwise, then compare with the real labels.' },
+    lines: block(14),
+    view: () => row(
+      col(...PD_PRACTICE_CARDS),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 3 ? 'drop' : i === 4 ? 'keep' : '') })),
     ),
   },
   ],
