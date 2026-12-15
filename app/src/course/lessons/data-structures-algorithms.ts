@@ -1,15 +1,18 @@
 // 02 · Data Structures & Algorithms: Big-O in plain words, arrays, linked
 // lists, stacks, queues, hash tables, binary search, merge sort, recursion,
-// dynamic programming (stairs, edit distance), heaps, and how to pick a structure.
+// dynamic programming (stairs, edit distance), heaps, interview patterns (hash map,
+// two pointers, sliding window), binary search trees and BFS, how to pick a
+// structure, then ten interview questions and five practice exercises.
 //
 // Drawn as flat 2D diagrams: a list as boxes with indexes, nodes and
 // pointers, trace tables, a real call tree and DP grid. Every output below
 // was printed by Python 3.11 on this Mac (run, not typed). Timings are from
-// one run and change from machine to machine; the ratios are what matter.
+// one run and change from machine to machine; the ratios are what matter. The
+// patterns, trees and practice parts ran on Python 3.13.
 
 import type { Lesson } from '../types';
 import { callout, cells, code as codeBox, col, fn, graph, output, plane, row, table } from '../views';
-import type { GraphEdge, GraphNode } from '../views';
+import type { GraphEdge, GraphNode, Tone } from '../views';
 
 // ---------------------------------------------------------------- snippets + real outputs
 const PY_STEPS = `import math
@@ -232,6 +235,146 @@ for name, box in [("list", words), ("set", as_set)]:
 const OUT_PICK = `list   20905.94 µs
 set        0.26 µs`;
 
+const PY_TWO = `nums, target = [2, 7, 11, 15], 9
+
+seen = {}                              # two-sum: one pass with a dict
+for i, x in enumerate(nums):
+    if target - x in seen:
+        print("dict:", seen[target - x], i)
+        break
+    seen[x] = i
+
+lo, hi = 0, len(nums) - 1              # two pointers on a sorted list
+while lo < hi:
+    s = nums[lo] + nums[hi]
+    print(f"  lo={lo} hi={hi} sum={s}")
+    if s == target:
+        print("pointers:", lo, hi)
+        break
+    if s < target:
+        lo += 1
+    else:
+        hi -= 1
+
+sales = [4, 2, 12, 3, 8, 1, 9]         # sliding window: best 3 in a row
+win = best = sum(sales[:3])
+for i in range(3, len(sales)):
+    win += sales[i] - sales[i - 3]     # add the new day, drop the oldest
+    best = max(best, win)
+print("best 3 days:", best)`;
+const OUT_TWO = `dict: 0 1
+  lo=0 hi=3 sum=17
+  lo=0 hi=2 sum=13
+  lo=0 hi=1 sum=9
+pointers: 0 1
+best 3 days: 23`;
+
+const PY_TREE = `from collections import deque
+
+class Node:
+    def __init__(self, v):
+        self.v, self.left, self.right = v, None, None
+
+def insert(root, v):                   # smaller goes left, bigger right
+    if root is None:
+        return Node(v)
+    if v < root.v:
+        root.left = insert(root.left, v)
+    else:
+        root.right = insert(root.right, v)
+    return root
+
+def inorder(n):                        # left, node, right
+    return inorder(n.left) + [n.v] + inorder(n.right) if n else []
+
+def height(n):
+    return 1 + max(height(n.left), height(n.right)) if n else 0
+
+def levels(root):                      # BFS: one level at a time
+    out, q = [], deque([root])
+    while q:
+        out.append([n.v for n in q])
+        q = deque(c for n in q for c in (n.left, n.right) if c)
+    return out
+
+root = None
+for v in [50, 30, 70, 20, 40, 60, 80]:
+    root = insert(root, v)
+print(inorder(root))
+print(height(root), levels(root))
+
+chain = None
+for v in [20, 30, 40, 50, 60, 70, 80]:  # already sorted: a bad tree
+    chain = insert(chain, v)
+print(height(chain))`;
+const OUT_TREE = `[20, 30, 40, 50, 60, 70, 80]
+3 [[50], [30, 70], [20, 40, 60, 80]]
+7`;
+
+// practice solutions (ran with Python 3.13)
+const PY_PRACTICE = `# P1: balanced brackets with a stack
+def balanced(s):
+    pairs, stack = {")": "(", "]": "[", "}": "{"}, []
+    for ch in s:
+        if ch in "([{":
+            stack.append(ch)
+        elif not stack or stack.pop() != pairs[ch]:
+            return False
+    return not stack
+print("P1", balanced("([]{})"), balanced("([)]"), balanced("(("))
+
+# P2: two-sum, never the same item twice
+def two_sum(nums, target):
+    seen = {}
+    for i, x in enumerate(nums):
+        if target - x in seen:
+            return seen[target - x], i
+        seen[x] = i
+print("P2", two_sum([3, 2, 4], 6), two_sum([3, 3], 6))
+
+# P3: longest run with no repeated letter (sliding window)
+def longest(s):
+    last, left, best = {}, 0, 0
+    for right, ch in enumerate(s):
+        if last.get(ch, -1) >= left:
+            left = last[ch] + 1          # jump past the repeat
+        last[ch] = right
+        best = max(best, right - left + 1)
+    return best
+print("P3", longest("abcabcbb"), longest("pwwkew"), longest("bbbb"))
+
+# P4: count islands in a grid (BFS)
+from collections import deque
+def islands(grid):
+    rows, cols, seen, count = len(grid), len(grid[0]), set(), 0
+    for r in range(rows):
+        for c in range(cols):
+            if grid[r][c] == "1" and (r, c) not in seen:
+                count += 1
+                q = deque([(r, c)])
+                seen.add((r, c))
+                while q:
+                    y, x = q.popleft()
+                    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        ny, nx = y + dy, x + dx
+                        if 0 <= ny < rows and 0 <= nx < cols and grid[ny][nx] == "1" and (ny, nx) not in seen:
+                            seen.add((ny, nx))
+                            q.append((ny, nx))
+    return count
+print("P4", islands(["11000", "11000", "00100", "00011"]))
+
+# P5: the k most common words (Counter + heap)
+import heapq
+from collections import Counter
+words = "the cat sat on the mat the cat ran".split()
+counts = Counter(words)
+print("P5", heapq.nlargest(2, counts.items(), key=lambda kv: kv[1]))`;
+const OUT_PRACTICE = `P1 True False False
+P2 (1, 2) (0, 1)
+P3 3 3 1
+P4 3
+P5 [('the', 3), ('cat', 2)]`;
+
 // ---------------------------------------------------------------- code panel
 // The whole lesson as one file; each step lights up its own block.
 const parts: [string, string][] = [
@@ -247,7 +390,10 @@ const parts: [string, string][] = [
   ['# dynamic programming: ways to climb n stairs', PY_STAIRS],
   ['# dynamic programming: edit distance', PY_DP],
   ['# heap: the smallest item is always on top', PY_HEAP],
+  ['# patterns: hash map, two pointers, sliding window', PY_TWO],
+  ['# trees: a binary search tree, traversal, BFS', PY_TREE],
   ['# picking a structure: list vs set', PY_PICK],
+  ['# practice: solutions (each runs on its own)', PY_PRACTICE],
 ];
 const code = parts.map(([h, s]) => `${h}\n${s}`).join('\n\n');
 /** Code-panel lines of part k (its comment line and its snippet). */
@@ -314,6 +460,42 @@ function heapTree(): string {
   const edges: GraphEdge[] = [[0, 1], [0, 2], [1, 3], [1, 4], [2, 5]].map(([a, b]) => ({ from: String(a), to: String(b) }));
   return graph({ w: 290, h: 196, nodes, edges, title: 'the heap as a tree' });
 }
+
+// The BST built from 50, 30, 70, 20, 40, 60, 80; the path to 60 is lit.
+function bstTree(): string {
+  const vals = [50, 30, 70, 20, 40, 60, 80];
+  const pos: [number, number][] = [[150, 22], [80, 92], [220, 92], [40, 162], [120, 162], [180, 162], [260, 162]];
+  const path = new Set([50, 70, 60]);
+  const nodes: GraphNode[] = vals.map((v, i) => ({ id: String(i), x: pos[i][0], y: pos[i][1], label: String(v), tone: path.has(v) ? 'keep' : '' }));
+  const edges: GraphEdge[] = [[0, 1], [0, 2], [1, 3], [1, 4], [2, 5], [2, 6]].map(([a, b]) => ({ from: String(a), to: String(b), dim: !(path.has(vals[a]) && path.has(vals[b])) }));
+  return graph({ w: 300, h: 196, r: 16, nodes, edges, title: 'a binary search tree', caption: 'Green: the path to 60. Smaller goes left, bigger goes right.' });
+}
+
+// ---------------------------------------------------------------- interview and practice
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const DSA_QA = [
+  card('1. What is Big-O, and what are the common ones?', 'How the work grows as the input grows, ignoring constants. O(1) same at any size, O(log n) one more step per doubling, O(n) grows with n, O(n log n) good sorting, O(n²) every pair. At a million items: 20 steps, a million, about 20 million, a million million (step 1).'),
+  card('2. Array (list) versus linked list?', 'An array is one block: item i is O(1), but inserting at the front shifts everything, O(n); 1,283 µs against 0.25 µs at the end (step 2). A linked list adds at the front in O(1) but must walk to item i, O(n) (step 3).'),
+  card('3. Stack versus queue?', 'A stack is last in, first out: undo, the call stack, checking brackets (practice 1). A queue is first in, first out: jobs in arrival order, BFS. In Python use a list for a stack and collections.deque for a queue (steps 4 and 5).'),
+  card('4. How does a hash table give O(1) lookups?', 'A hash function turns the key into a bucket number, so the lookup jumps straight there (step 6). Two keys in one bucket is a collision, handled by a short list or probing; the table grows when it fills. Worst case O(n), average O(1). Keys must not change, which is why lists cannot be dict keys.'),
+  card('5. Solve two-sum in O(n).', 'Walk once with a dict of value → index; for each x ask whether target − x is already in it. [2, 7, 11, 15], 9 → (0, 1) (step 13). Check before you add x, so [3, 2, 4], 6 gives (1, 2), not (0, 0) (practice 2).'),
+  card('6. When do you use binary search?', 'On sorted data: halve the range each step, O(log n); 37 in 16 numbers took 4 rounds (step 7). Mention the off-by-one traps: lo ≤ hi, and mid = (lo + hi) // 2. It also finds the first value that passes a yes / no test.'),
+  card('7. Which sort, and how fast can sorting be?', 'Comparison sorts cannot beat O(n log n). Merge sort always gets it and is stable but needs extra memory (step 8); quicksort is usually faster in practice but O(n²) on bad pivots. Python’s sorted uses Timsort: O(n log n), stable, fast on nearly sorted data.'),
+  card('8. Recursion versus dynamic programming?', 'Recursion solves a problem through smaller copies of itself; plain fib(5) repeats calls (step 9). Dynamic programming stores each small answer once, by memo or by filling a table bottom-up: stairs and edit distance (steps 10 and 11). Clues: overlapping subproblems and “count the ways” or “minimum cost”.'),
+  card('9. BFS versus DFS, and what is a BST?', 'BFS uses a queue and goes level by level, so it finds the fewest hops; DFS goes deep first with a stack or recursion (step 14). A binary search tree keeps smaller left and bigger right: O(log n) when balanced, but sorted inserts make a chain of height 7 (step 14). Islands in a grid is a BFS question (practice 4).'),
+  card('10. How do you get the top k of n items?', 'Use a heap of size k: O(n log k), not a full sort, O(n log n) (step 12). heapq.nlargest(2, …) gave the and cat (practice 5). Same idea as top-k sampling in a language model.'),
+];
+
+const DSA_PRACTICE = [
+  card('1. Balanced brackets', 'Write balanced(s) with a stack. Check "([]{})", "([)]" and "((". Why must the stack be empty at the end?'),
+  card('2. Two-sum, safely', 'Return the indexes of two different items that add up to the target. Test [3, 2, 4] with 6 and [3, 3] with 6. Why check the dict before adding x?'),
+  card('3. Longest run with no repeat', 'Find the length of the longest stretch with no repeated letter in "abcabcbb", "pwwkew" and "bbbb", in one pass with a sliding window.'),
+  card('4. Count islands', 'In the grid 11000 / 11000 / 00100 / 00011, a 1 is land. Count the islands (land joined up, down, left or right) with BFS.'),
+  card('5. Top k words', 'In "the cat sat on the mat the cat ran", find the 2 most common words with Counter and a heap.'),
+  card('6. Say it out loud', 'Explain to a junior developer how you would turn an O(n²) “check every pair” answer into O(n), with two-sum as the example.', 'keep'),
+];
 
 // ---------------------------------------------------------------- lesson
 export const lesson: Lesson = {
@@ -836,6 +1018,84 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Two pointers',
+    title: 'Interview patterns: hash map, two pointers, sliding window',
+    kind: 'Step',
+    body: [
+      'Most coding-interview questions are a few patterns in disguise. The first instinct, checking every pair, is O(n²). Three patterns bring it down to <strong>O(n)</strong>.',
+      '<strong>Hash map</strong>: to find two numbers that add up to 9, walk the list once and, for each x, ask a dict “have I seen 9 − x?”. Each question costs O(1). <strong>Two pointers</strong>: on a <em>sorted</em> list, start one pointer at each end. Too big? Move the right one in. Too small? Move the left one in. Three moves find 2 + 7.',
+      '<strong>Sliding window</strong>: the best total over 3 days in a row. Instead of adding 3 numbers for every start, slide the window: add the day that enters and subtract the day that leaves. One pass gives the best, <strong>23</strong> (12 + 3 + 8).',
+    ],
+    example: { steps: [
+      'dict: x = 2, 9 − 2 = 7 not seen; x = 7, 9 − 7 = 2 seen at index 0 → <strong>(0, 1)</strong>.',
+      'Pointers: 2 + 15 = 17 too big → 2 + 11 = 13 too big → 2 + 7 = 9 ✓.',
+      'Window sums: 18, 17, <strong>23</strong>, 12, 18 → best 23.',
+      'Each pattern touches each item about once: O(n), not O(n²).',
+    ] },
+    note: { title: 'How to spot them', text: '“Find a pair or a match” → hash map. “Sorted list, pair or range” → two pointers. “Best or longest run in a row” → sliding window. Say the brute force first, then name the pattern that beats it.' },
+    plain: [
+      { term: 'hash map pattern', means: 'Remember what you have seen in a dict so each check is O(1).', everyday: 'Ticking names off a guest list instead of searching the room each time.', ai: 'Deduplicating examples, or matching ids across two files, in one pass.' },
+      { term: 'two pointers', means: 'Two indexes that move toward each other (or together) through a sorted list.', everyday: 'Two people walking toward each other along a shelf sorted by price.', ai: 'Merging two sorted lists of results, as merge sort does.' },
+      { term: 'sliding window', means: 'A run of items that moves one step at a time; update it by adding the new item and removing the old.', everyday: 'A 7-day average that adds today and drops last week’s day.', ai: 'Rolling averages of metrics, and chunking long text with overlap for RAG.' },
+    ],
+    lines: block(12),
+    facts: [
+      { label: 'Brute force', value: 'O(n²)', hint: 'every pair' },
+      { label: 'Each pattern', value: 'O(n)', hot: true },
+      { label: 'Pair for 9', value: 'indexes 0, 1' },
+      { label: 'Best 3 days', value: '23' },
+    ],
+    view: () => row(
+      col(
+        cells({ title: 'two pointers on [2, 7, 11, 15]', sub: 'target 9', items: [2, 7, 11, 15], tone: (i) => (i < 2 ? 'keep' : 'null') }),
+        table({ title: 'pointer moves', cols: ['lo', 'hi', 'sum', 'then'], wave: true,
+          rows: [[0, 3, 17, 'too big: hi − 1'], [0, 2, 13, 'too big: hi − 1'], [0, 1, 9, 'found']], rowTone: (i) => (i === 2 ? 'keep' : '') }),
+        cells({ title: 'sales, window of 3', sub: 'best = 12 + 3 + 8', items: [4, 2, 12, 3, 8, 1, 9], tone: (i) => (i >= 2 && i <= 4 ? 'hot' : '') }),
+      ),
+      col(
+        codeBox(PY_TWO, 'python', 'patterns.py'),
+        output(OUT_TWO, { title: 'Output', tone: (i) => (i === 0 || i === 4 ? 'keep' : i === 5 ? 'hot' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Trees',
+    title: 'Binary search trees, traversal and BFS',
+    kind: 'Concept',
+    body: [
+      'A <strong>binary tree</strong> is nodes where each has at most two children, left and right. In a <strong>binary search tree</strong> (BST) everything on the left is smaller and everything on the right is bigger. Finding 60 from the root 50: bigger, go right to 70; smaller, go left to 60. Each step drops half the tree, like binary search, so it is <strong>O(log n)</strong> when the tree is balanced.',
+      'Visiting every node is a <strong>traversal</strong>. In-order (left, node, right) walks a BST in sorted order: 20, 30, … 80. <strong>Breadth-first search</strong> (BFS) uses a queue and visits one level at a time: [50], [30, 70], [20, 40, 60, 80]. <strong>Depth-first search</strong> (DFS) goes down one branch first, usually with recursion or a stack. Graphs use the same two searches (the Discrete Mathematics lesson).',
+      'The catch: insert numbers that are already sorted and every node goes right. The “tree” becomes a chain of height <strong>7</strong> instead of 3, and search is O(n) again. Balanced trees (red-black, B-trees in databases) rebalance themselves to stop this.',
+    ],
+    example: { steps: [
+      'Insert 50, 30, 70, 20, 40, 60, 80 → a full tree of height <strong>3</strong>.',
+      'In-order: [20, 30, 40, 50, 60, 70, 80], sorted.',
+      'BFS levels: [50] → [30, 70] → [20, 40, 60, 80].',
+      'Insert 20, 30, … 80 in order → height <strong>7</strong>: a chain.',
+    ] },
+    note: { title: 'In AI', text: 'Decision trees and random forests are trees of yes / no questions. Database indexes are B-trees (the SQL lesson). Fast vector search (HNSW) walks a graph of nearby points, hopping to the closest neighbour each time.' },
+    plain: [
+      { term: 'binary search tree', means: 'A tree where left is always smaller and right always bigger, so search halves each step.', everyday: 'A guessing game: “higher or lower?” at every step.', ai: 'The same idea as the B-tree index behind database lookups.' },
+      { term: 'height', means: 'The number of levels from the root down to the deepest node.', everyday: 'The number of generations in a family tree.', ai: 'A decision tree’s max_depth limits its height to stop overfitting.' },
+      { term: 'BFS / DFS', means: 'BFS visits level by level with a queue; DFS goes deep down one branch first, with a stack or recursion.', everyday: 'BFS: ask all your friends, then their friends. DFS: follow one chain of friends to the end.', ai: 'Crawling linked pages, searching a knowledge graph, exploring game moves.' },
+      { term: 'traversal (in-order)', means: 'A rule for visiting every node once; in-order goes left, node, right.', everyday: 'Reading a book’s chapters and sections in a fixed order.', ai: 'Walking a parse tree or a tree of tool calls in an agent.' },
+    ],
+    lines: block(13),
+    facts: [
+      { label: 'Search, balanced', value: 'O(log n)', hot: true },
+      { label: 'Height (7 nodes)', value: '3' },
+      { label: 'Sorted inserts', value: 'height 7', hint: 'O(n) again' },
+      { label: 'In-order', value: 'sorted' },
+    ],
+    view: () => row(
+      col(bstTree(), cells({ title: 'BFS levels', items: ['50', '30', '70', '20', '40', '60', '80'], gapAfter: [0, 2], tone: (i) => (i === 0 ? 'a' : i < 3 ? 'b' : 'keep') })),
+      col(
+        codeBox(PY_TREE, 'python', 'bst.py'),
+        output(OUT_TREE, { title: 'Output', tone: (i) => (i === 0 ? 'keep' : i === 2 ? 'drop' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'Choosing',
     title: 'Pick the structure for the question you ask most',
     kind: 'Why it matters',
@@ -854,7 +1114,7 @@ export const lesson: Lesson = {
       '“Always the cheapest / most likely next” → <strong>heap</strong>. “Item number i” → <strong>list</strong>.',
     ] },
     note: { title: 'Measure', text: 'When in doubt, time it with timeit on data of the real size, as in these steps. A small test with 100 items hides O(n) costs that hurt at a million.' },
-    lines: block(12),
+    lines: block(14),
     facts: [
       { label: 'list: x in', value: '20,906 µs' },
       { label: 'set: x in', value: '0.26 µs', hot: true },
@@ -884,6 +1144,44 @@ export const lesson: Lesson = {
           rows: [['list', '20,906 µs', '≈ 5.8 hours'], ['set', '0.26 µs', '≈ 0.26 s']],
           rowTone: (i) => (i === 1 ? 'keep' : ''), cellTone: (i, j) => (i === 0 && j > 0 ? 'null' : '') }),
       ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about data structures and algorithms',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise whose output proves it.',
+      'For AI engineering roles the coding round is usually one or two of these patterns, not puzzles. The most asked are 4 (hash tables), 5 (two-sum), 9 (BFS) and 10 (top k). Always say the Big-O of your answer, time and memory, before they ask.',
+    ],
+    example: { title: 'Solving a live coding question, in four moves', steps: [
+      'Repeat the question with one small example and its expected answer.',
+      'Say the brute force and its Big-O.',
+      'Name the pattern that beats it (hash map, two pointers, window, BFS, heap) and code it.',
+      'Run your example by hand, then the edge cases: empty, one item, repeats.',
+    ] },
+    note: { title: 'Watch out', text: 'Big-O hides constants, and memory counts too. The dict in two-sum is O(n) extra memory; two pointers use O(1) but need a sorted list, and sorting costs O(n log n). Say the trade-off.' },
+    view: () => row(col(...DSA_QA.slice(0, 5)), col(...DSA_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Write each one before you look at the answer. The answers were printed by running the solutions (the last part of the code panel); each runs on its own.',
+      'These five use five different structures: a stack, a dict, a sliding window, a queue (BFS) and a heap. Together they cover most of what a first coding round asks.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Say the brute force and its Big-O first.',
+      'Write the faster version without looking.',
+      'Compare with the output line for that exercise (they start P1 … P5).',
+      'Time yourself: aim for under 15 minutes each, talking as you go.',
+    ] },
+    note: { title: 'Stretch', text: 'Change islands() to use DFS with recursion instead of a queue. Then return the size of the biggest island as well as the count.' },
+    lines: block(15),
+    view: () => row(
+      col(...DSA_PRACTICE),
+      col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers' })),
     ),
   },
   ],
