@@ -8,6 +8,11 @@
 // file on disk. Every In/Out number and output below came from a real
 // ipykernel 6.25 (IPython 8.15) driven by jupyter_client 8.3; the .ipynb file
 // was written by nbformat 5.11 (run, not typed). Only %pip was not run.
+// Added for interview readiness: which Python the kernel runs (%pip vs !pip,
+// ipykernel install), running notebooks as jobs (nbconvert --execute,
+// papermill parameters, clearing outputs), 10 interview questions and 5
+// practice exercises. Those cells ran on ipykernel 7.4 with Python 3.13, and
+// the terminal lines with nbconvert 7.18 and papermill 2.7.
 
 import { highlightLine } from '../../app/highlight';
 import { esc } from '../../engine/measure';
@@ -111,6 +116,13 @@ max(stars);                    # ; hides the Out
 !ls
 files = !ls
 
+# %% which Python is the kernel?
+import sys
+sys.executable                 # .venv/bin/python
+!python3 -c "import sys; print(sys.executable)"
+%pip install -q tqdm           # into this kernel
+!python3 -c "import tqdm"      # ModuleNotFoundError
+
 # %% rich display: a table, not text
 import pandas as pd
 df = pd.read_csv("reviews.csv")
@@ -128,7 +140,39 @@ from textstats import label
 [label(s) for s in stars]      # [1, 0, 1, 0, 0, 1]
 
 # %% from notebook to script
-!python train.py               # {1: 3, 0: 3}`;
+!python train.py               # {1: 3, 0: 3}
+
+# %% run a notebook as a job
+!jupyter nbconvert --to notebook --execute explore.ipynb --output ran.ipynb
+!papermill explore.ipynb strict.ipynb -p threshold 5
+!jupyter nbconvert --clear-output --inplace ran.ipynb
+
+# %% practice 1-3: one cell each, fresh kernel
+stars = [5, 2, 4, 1, 3, 5]
+sum(stars)                     # Out[1]: 20
+Out[1] * 2, _                  # (40, 20)
+In[1]                          # cell 1's source
+
+# %% practice 2
+%%timeit -n 100 -r 3
+sum(s * s for s in range(10_000))
+
+# %% practice 3
+%reset -f
+'stars' in dir()               # False
+
+# %% practice 4-5: runs.py
+import json, papermill as pm
+nb = json.load(open("strict.ipynb"))
+code = [c for c in nb["cells"] if c["cell_type"] == "code"]
+print("P4", len(nb["cells"]), len(code), sum(len(c["outputs"]) for c in code))
+found = {}
+for t in [3, 4, 5]:
+    pm.execute_notebook("explore.ipynb", f"run_{t}.ipynb",
+                        parameters={"threshold": t}, progress_bar=False)
+    out = json.load(open(f"run_{t}.ipynb"))["cells"][-1]["outputs"][0]["text"]
+    found[t] = int("".join(out).split()[1])
+print("P5", found)`;
 
 // ---------------------------------------------------------------- real outputs
 const WHOS_A = `Variable   Type     Data/Info
@@ -220,6 +264,71 @@ const CELL_B = 'good = [s for s in stars if s >= threshold]\nlen(good)';
 const CELL_C = 'threshold = 5';
 const MD_SRC = '# Review stars\nSix reviews, rated 1 to 5.';
 const MD_HTML = '<div style="font-size:19px;font-weight:700;margin:2px 0 4px">Review stars</div><p style="margin:0 0 4px;font-size:13.5px">Six reviews, rated 1 to 5.</p>';
+
+// ---------------------------------------------------------------- environments, jobs and practice (real runs)
+// Kernel cells below were run through jupyter_client 8.10 with ipykernel 7.4 on
+// Python 3.13; the terminal lines with jupyter nbconvert 7.18 and papermill 2.7.
+const KERNEL_ERR = `Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import tqdm
+ModuleNotFoundError: No module named 'tqdm'`;
+
+const KERNELSPEC = `$ .venv/bin/python -m ipykernel install --user --name my-project --display-name "Python (my-project)"
+Installed kernelspec my-project in /root/.local/share/jupyter/kernels/my-project
+$ jupyter kernelspec list
+Available kernels:
+  python3       /tmp/venv/share/jupyter/kernels/python3
+  my-project    /root/.local/share/jupyter/kernels/my-project`;
+
+const JOB_TERM = `$ jupyter nbconvert --to notebook --execute explore.ipynb --output ran.ipynb
+[NbConvertApp] Converting notebook explore.ipynb to notebook
+[NbConvertApp] Writing 1652 bytes to ran.ipynb
+$ papermill explore.ipynb strict.ipynb -p threshold 5 --no-progress-bar
+Input Notebook:  explore.ipynb
+Output Notebook: strict.ipynb
+Executing notebook with kernel: python3
+$ jupyter nbconvert --clear-output --inplace ran.ipynb
+[NbConvertApp] Converting notebook ran.ipynb to notebook
+[NbConvertApp] Writing 1553 bytes to ran.ipynb`;
+
+const PY_P45 = `import json, papermill as pm
+nb = json.load(open("strict.ipynb"))
+code = [c for c in nb["cells"] if c["cell_type"] == "code"]
+print("P4", len(nb["cells"]), len(code), sum(len(c["outputs"]) for c in code))
+found = {}
+for t in [3, 4, 5]:
+    pm.execute_notebook("explore.ipynb", f"run_{t}.ipynb",
+                        parameters={"threshold": t}, progress_bar=False)
+    out = json.load(open(f"run_{t}.ipynb"))["cells"][-1]["outputs"][0]["text"]
+    found[t] = int("".join(out).split()[1])
+print("P5", found)`;
+const OUT_P45 = `P4 4 3 1
+P5 {3: 4, 4: 3, 5: 2}`;
+
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const NB_QA = [
+  card('1. What is a kernel?', 'The running Python process behind the page. Cells are sent to it, it keeps every name in memory, and the page only shows what it sends back. Restarting the kernel wipes that memory; closing the tab does not (steps 2 and 4).'),
+  card('2. What is the hidden-state problem, and how do you avoid it?', 'Cells can run in any order, so the page can show results the code on it no longer produces: len(good) showed 2 until Restart &amp; Run All gave 3. Restart and run all before you trust or share a result (steps 3 and 4).'),
+  card('3. A package is installed but import fails in the notebook. What do you check?', 'sys.executable, to see which Python the kernel runs. !pip may install into the shell’s Python (/usr/bin/python3 here) instead. Use %pip install, or register the right environment with ipykernel install (step 8).'),
+  card('4. What is the difference between %, %% and !?', 'A line magic (%timeit) works on one line; a cell magic (%%time) on the whole cell, and it must be the first line. ! sends the line to the shell, and files = !ls catches the output as a list (steps 6 and 7).'),
+  card('5. What is inside an .ipynb file?', 'JSON: a list of cells, each with its type, source and saved outputs, plus metadata such as the kernelspec. That is why diffs are messy and why outputs should be cleared before committing (step 10).'),
+  card('6. When do you use a notebook, and when a script?', 'Notebooks for exploring, plotting and explaining; scripts and modules for anything repeated, tested or run on a server. Move reusable functions into a .py file and import them, with %autoreload 2 while you edit (steps 11 and 12).'),
+  card('7. How do you put a notebook into production, or run it on a schedule?', 'Run it headless: nbconvert --execute for a plain run, papermill to pass parameters and save one executed copy per run. Better still, move the logic to a script and keep the notebook as the report (step 13).'),
+  card('8. How do you make a notebook reproducible?', 'Restart &amp; Run All before sharing; fix random seeds; pin package versions in requirements.txt; read data from a fixed path or version; and keep the environment’s kernel name in the notebook (steps 4, 8 and 13).'),
+  card('9. What do _ and Out[n] hold?', 'IPython keeps every result: Out[1] is cell 1’s result, _ the most recent one, and In[1] the source of cell 1. In “Out[1] * 2, _” the _ is still 20, because it is read before the new result is stored (practice 1).'),
+  card('10. Your notebook uses lots of memory. What can you do?', 'Delete big objects with del and %reset -f to clear every name, read only the columns and rows you need, and restart the kernel to really give memory back; plt.close figures you no longer need (practice 3).'),
+];
+
+const NB_PRACTICE_CARDS = [
+  card('1. Result history', 'Set stars = [5, 2, 4, 1, 3, 5] and show sum(stars). In the next cell, show Out[1] * 2, _ together. Then show In[1]. Predict all three first.'),
+  card('2. Time a cell', 'Time sum(s * s for s in range(10_000)) with %%timeit, 100 loops and 3 runs. How long is one loop?'),
+  card('3. Clear memory', 'Run %reset -f, then check whether the name stars still exists.'),
+  card('4. Read the file', 'Open strict.ipynb (from step 13) with the json module. Count all cells, the code cells, and the saved outputs.'),
+  card('5. Many runs', 'Use papermill from Python to run explore.ipynb with threshold 3, 4 and 5, and collect how many good reviews each run printed.'),
+  card('6. Say it out loud', 'Explain to a junior developer why a notebook can show a result that its own code no longer produces, and the one habit that prevents it.', 'keep'),
+];
 
 // ---------------------------------------------------------------- lesson
 export const lesson: Lesson = {
@@ -502,6 +611,51 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Which Python?',
+    title: 'Which Python is the kernel? %pip versus !pip',
+    kind: 'Step',
+    body: [
+      'A computer often has several Pythons: the system one, a project’s virtual environment (<code>.venv</code>), a conda environment. A notebook’s kernel runs <strong>one</strong> of them, and <code>sys.executable</code> says which. Here it is the project’s <code>.venv</code>.',
+      'A <code>!</code> command runs in the shell, which finds <strong>its own</strong> Python on the PATH: <code>/usr/bin/python3</code>, a different one. So <code>!pip install</code> can put a package where the kernel will never see it. <code>%pip install</code> always installs into the kernel’s own environment.',
+      'The proof: after <code>%pip install -q tqdm</code>, the kernel imports tqdm 4.70.1, but <code>!python3 -c "import tqdm"</code> fails with ModuleNotFoundError. To make an environment show up in Jupyter’s kernel list, run <code>python -m ipykernel install --user --name my-project</code> with that environment’s Python.',
+    ],
+    example: { steps: [
+      'In [1]: <code>sys.executable</code> → <code>/tmp/jn/my-project/.venv/bin/python</code> (where this run kept the project).',
+      'In [2]: the shell’s python3 → <code>/usr/bin/python3</code>.',
+      'In [3]: <code>%pip install -q tqdm</code> → installed into the .venv. In [4]: <code>tqdm.__version__</code> → \'4.70.1\'.',
+      'In [5]: <code>!python3 -c "import tqdm"</code> → <strong>ModuleNotFoundError</strong>.',
+    ] },
+    note: { title: 'In AI', text: '“I installed it but import still fails” is the most common notebook problem, and the fix is almost always %pip, or registering the right environment as a kernel. Check sys.executable first; also print torch.__version__ before you debug a GPU error.' },
+    plain: [
+      { term: 'virtual environment (.venv)', means: 'A private folder with its own Python and packages, one per project.', everyday: 'A separate toolbox for each job, so tools from one never mix with another.', ai: 'Keeps one project’s PyTorch version from breaking another’s.' },
+      { term: 'sys.executable', means: 'The full path of the Python program that is running this code.', everyday: 'Checking which car you are actually driving.', ai: 'The first thing to print when a package “is installed but cannot be found”.' },
+      { term: '%pip vs !pip', means: '%pip installs into the kernel’s environment; !pip runs whichever pip the shell finds first.', everyday: 'Delivering to your own desk versus to “the office”, wherever the courier thinks that is.', ai: 'Use %pip in notebooks, always.' },
+      { term: 'kernelspec', means: 'A small file that tells Jupyter how to start a kernel: which Python, and the name to show.', everyday: 'A contact card: name on the front, phone number on the back.', ai: 'ipykernel install --name adds your environment to the kernel menu.' },
+    ],
+    lines: span(code, '# %% which Python', '!python3 -c "import tqdm"'),
+    facts: [
+      { label: 'Kernel', value: '.venv/bin/python', hot: true },
+      { label: 'Shell python3', value: '/usr/bin/python3' },
+      { label: '%pip install', value: 'into the kernel' },
+      { label: '! import tqdm', value: 'error' },
+    ],
+    view: () => row(
+      notebook({ file: 'explore.ipynb · kernel: Python (my-project)', width: 600, pw: 52, cells: [
+        { code: 'import sys\nsys.executable', n: 1, outs: [{ out: 1, text: "'/tmp/jn/my-project/.venv/bin/python'" }], tone: 'hot' },
+        { code: '!python3 -c "import sys; print(sys.executable)"', n: 2, outs: [{ stream: '/usr/bin/python3' }], tone: 'a' },
+        { code: '%pip install -q tqdm', n: 3, outs: [{ stream: 'Note: you may need to restart the kernel to use updated packages.' }] },
+        { code: 'import tqdm\ntqdm.__version__', n: 4, outs: [{ out: 4, text: "'4.70.1'" }], tone: 'keep' },
+        { code: '!python3 -c "import tqdm"', n: 5, outs: [{ stream: KERNEL_ERR, tone: 'drop' }], tone: 'a' },
+      ], caption: 'pip’s upgrade notice under In [3] is left out. Kernel run with ipykernel 7.4 on Python 3.13.' }),
+      col(
+        table({ title: 'two Pythons on one machine', cols: ['who runs it', 'python', 'has tqdm?'], wave: true,
+          rows: [['the kernel (code, %pip)', '.venv/bin/python', 'yes'], ['the shell (! lines)', '/usr/bin/python3', 'no']],
+          rowTone: (i) => (i === 0 ? 'keep' : 'drop') }),
+        output(KERNELSPEC, { title: 'Terminal: register the .venv as a kernel', tone: (i) => (i === 1 || i === 5 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'Rich display',
     title: 'Rich display: a DataFrame shown as a table',
     kind: 'Step',
@@ -671,6 +825,97 @@ export const lesson: Lesson = {
         ),
       );
     },
+  },
+  {
+    label: 'Run as a job',
+    title: 'Run a notebook as a job: nbconvert and papermill',
+    kind: 'Step',
+    body: [
+      'A notebook can run with no browser at all. <code>jupyter nbconvert --to notebook --execute explore.ipynb --output ran.ipynb</code> starts a kernel, runs every cell top to bottom (a true Restart &amp; Run All) and saves a copy with the outputs filled in.',
+      '<strong>papermill</strong> adds parameters. Tag one cell <code>parameters</code> (here <code>threshold = 4</code>), then <code>papermill explore.ipynb strict.ipynb -p threshold 5</code> inserts a new cell, <code># Parameters</code> / <code>threshold = 5</code>, right after it and runs the lot. The saved copy shows <code>5 2</code>: 2 reviews have 5 stars.',
+      'Before you commit a notebook to git, clear its outputs with <code>jupyter nbconvert --clear-output --inplace</code> (or the nbstripout tool), so diffs show code changes, not changed numbers and pictures. Here <code>ran.ipynb</code> went from 1,652 to 1,553 bytes; with charts the saving is far bigger.',
+    ],
+    example: { steps: [
+      'explore.ipynb: 3 cells, threshold = 4 in the tagged cell.',
+      'nbconvert --execute → ran.ipynb prints <code>4 3</code>.',
+      'papermill -p threshold 5 → strict.ipynb prints <code>5 2</code>, with the injected cell visible.',
+      'A loop over thresholds 3, 4, 5 gives 4, 3 and 2 good reviews (practice 5).',
+    ] },
+    note: { title: 'In AI', text: 'Teams run report notebooks every night with papermill, test that tutorial notebooks still run in CI with nbconvert --execute, and keep a saved, executed copy of each run as a record of exactly what was computed.' },
+    plain: [
+      { term: 'nbconvert --execute', means: 'Runs every cell of a notebook in a fresh kernel from a terminal and saves the result.', everyday: 'Pressing play on a recorded set of steps with nobody watching.', ai: 'Checks in CI that a notebook still runs from top to bottom.' },
+      { term: 'papermill', means: 'Runs a notebook with parameters you pass in, saving a new copy for each run.', everyday: 'A form letter printed once per name on the list.', ai: 'Run the same analysis for each model, date or dataset.' },
+      { term: 'parameters cell', means: 'The cell tagged “parameters”; papermill puts the new values in a cell right after it.', everyday: 'The settings page at the front of a report.', ai: 'Holds the threshold, date range or model name to change per run.' },
+      { term: 'clear outputs', means: 'Removes saved results from the file so only the code is stored.', everyday: 'Wiping the whiteboard before you photograph the plan.', ai: 'Keeps git diffs readable and repositories small.' },
+    ],
+    lines: span(code, '# %% run a notebook as a job', '--clear-output'),
+    facts: [
+      { label: 'nbconvert run', value: '4 3' },
+      { label: 'papermill -p threshold 5', value: '5 2', hot: true },
+      { label: 'Cleared', value: '1,652 → 1,553 B' },
+    ],
+    view: () => row(
+      col(
+        output(JOB_TERM, { title: 'Terminal', tone: (i) => (i === 0 || i === 3 || i === 7 ? 'b' : '') }),
+        table({ title: 'three files', cols: ['file', 'made by', 'prints'], wave: true,
+          rows: [['explore.ipynb', 'you', 'nothing yet'], ['ran.ipynb', 'nbconvert --execute', '4 3'], ['strict.ipynb', 'papermill -p threshold 5', '5 2']],
+          rowTone: (i) => (i === 2 ? 'keep' : '') }),
+      ),
+      notebook({ file: 'strict.ipynb', width: 470, cells: [
+        { md: '<div style="font-size:19px;font-weight:700;margin:2px 0">Review stars</div>' },
+        { code: 'threshold = 4', n: 1, tag: 'tag: parameters' },
+        { code: '# Parameters\nthreshold = 5', n: 2, tone: 'hot', tag: 'tag: injected-parameters (added by papermill)' },
+        { code: 'stars = [5, 2, 4, 1, 3, 5]\ngood = [s for s in stars if s >= threshold]\nprint(threshold, len(good))', n: 3, outs: [{ stream: '5 2' }], tone: 'keep' },
+      ], caption: 'Run with papermill 2.7 and nbconvert 7.18.' }),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about notebooks',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
+      'Notebook questions are usually about habits: 2 (hidden state), 3 (the wrong Python), 6 (notebook or script) and 8 (reproducibility). Interviewers ask them to find out whether your results can be trusted and rerun by someone else.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'In a take-home task, the notebook you hand in is judged on whether it runs top to bottom in a fresh kernel. Restart and run all before you send it, and say which Python and package versions you used.' },
+    view: () => row(col(...NB_QA.slice(0, 5)), col(...NB_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise in your own notebook before you look at the answers. Exercises 1 to 3 are cells run in a real kernel, in this order; 4 and 5 are a script (the last part of the code panel) run in the folder from step 13.',
+      'Exercise 1 has the trick: _ is read before the new result is stored, so it is 20, not 40. Exercise 2 is one run on this machine: about 346 μs per loop, and yours will differ.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Predict the output before you run the cell.',
+      'Write the code without looking at the solution.',
+      'Compare with the cells and the P4 and P5 lines.',
+      'Change one thing and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Add a second parameter, the stars list itself, and use papermill to run the notebook for two different review sets. Then open both executed copies and compare their outputs from a script.' },
+    lines: span(code, '# %% practice', 'print("P5"'),
+    view: () => row(
+      col(...NB_PRACTICE_CARDS),
+      col(
+        notebook({ file: 'practice.ipynb', width: 520, pw: 52, cells: [
+          { code: 'stars = [5, 2, 4, 1, 3, 5]\nsum(stars)', n: 1, outs: [{ out: 1, text: '20' }] },
+          { code: 'Out[1] * 2, _', n: 2, outs: [{ out: 2, text: '(40, 20)' }], tone: 'hot' },
+          { code: 'In[1]', n: 3, outs: [{ out: 3, text: "'stars = [5, 2, 4, 1, 3, 5]\\nsum(stars)'" }] },
+          { code: '%%timeit -n 100 -r 3\nsum(s * s for s in range(10_000))', n: 4, outs: [{ stream: '346 μs ± 1.18 μs per loop (mean ± std. dev. of 3 runs, 100 loops each)' }] },
+          { code: "%reset -f\n'stars' in dir()", n: 5, outs: [{ out: 5, text: 'False' }], tone: 'keep' },
+        ] }),
+        codeBox(PY_P45, 'python', 'runs.py'),
+        output(OUT_P45, { title: 'Answers', tone: (i) => (i === 1 ? 'keep' : '') }),
+      ),
+    ),
   },
   ],
 };
