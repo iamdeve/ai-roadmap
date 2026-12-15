@@ -8,7 +8,10 @@
 // shop_dw.db (the warehouse built from it). Every output below was printed by
 // sqlite3 3.43.2 or the DuckDB 0.10.0 command line on this Mac (run, not typed).
 // pyarrow is not installed, so Parquet files are written and read by DuckDB.
+// The Interview and Practice steps were added later; the practice queries ran
+// in sqlite 3.45 through Python 3.13's sqlite3 module.
 
+import { span } from '../lines';
 import type { Lesson } from '../types';
 import { arrow, callout, cells, code as codeBox, col, graph, output, query, row, table, type Tone } from '../views';
 
@@ -275,6 +278,87 @@ C-42         1              47            50`;
 
 // ---------------------------------------------------------------- code panel
 // The whole lesson as one SQL file; each step lights up its own block(s).
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const DW_QA = [
+  card('1. OLTP vs OLAP?', 'OLTP is the app’s own database: many small reads and writes of single rows, kept consistent. OLAP is for analysis: few, big queries that scan and sum millions of rows. Running heavy reports on the app database slows the app, so the warehouse is a separate copy (step 1).'),
+  card('2. What is the grain of a fact table, and why say it first?', 'What one row means, such as one product line per order. Mixing grains double-counts: summing an order total across its lines gave the wrong revenue. In practice 1 there are 6 lines but 5 orders (step 3).'),
+  card('3. Facts vs dimensions?', 'Facts are the events you measure, with numbers to add up (qty, amount) and keys; dimensions describe the who, what, when and where (customer, product, date) with text you filter and group by (steps 3 and 4).'),
+  card('4. Star schema or normalised tables?', 'A star schema has one fact table joined directly to flat dimension tables: few joins, easy for analysts, fast in column stores. The app database stays normalised to avoid repeated data on writes. A snowflake splits dimensions further and costs more joins (step 5).'),
+  card('5. What are slowly changing dimensions?', 'How to record a change such as a customer moving city. Type 1 overwrites and loses history; type 2 closes the old row and adds a new one with valid_from and valid_to, so old sales keep the old city (step 7, practice 4).'),
+  card('6. Why are warehouses column stores?', 'An analytical query reads a few columns of many rows. Storing each column together lets the engine read only those columns and compress them well, since one column holds similar values. Parquet is the same idea as a file (step 8).'),
+  card('7. What does partitioning buy you?', 'Data split into folders or blocks by a column such as month, so a query with a filter on that column skips every other partition. Choose a column you filter on often, with not too many small partitions (step 9).'),
+  card('8. Data lake, warehouse or lakehouse?', 'A lake stores raw files of any kind cheaply; a warehouse stores cleaned tables with a schema for fast SQL; a lakehouse puts table formats (Delta, Iceberg) on lake files to get warehouse features on cheap storage (step 10).'),
+  card('9. Write a running total and a top-1-per-group query.', 'Window functions: SUM(x) OVER (ORDER BY month) for the running total, and ROW_NUMBER() OVER (PARTITION BY category ORDER BY revenue DESC) = 1 for the best seller per category (practice 3 and 5).'),
+  card('10. How do you build a training set from a warehouse without leakage?', 'Pick a cutoff date per example; compute features only from data before it and the label from data after it (point-in-time correctness). Type 2 dimensions let you join the values as they were then (step 11).'),
+];
+
+const DW_PRACTICE_CARDS = [
+  card('1. Grain', 'Count lines and distinct orders in fact_sales. Why do they differ?'),
+  card('2. Star query', 'Join fact_sales to dim_product and sum revenue per category, biggest first.'),
+  card('3. Running total', 'Sum revenue per month and add a running total with a window function.'),
+  card('4. Type 2 lookup', 'Find the city customer C-17 lived in on 2026-02-15 using valid_from and valid_to.'),
+  card('5. Best seller', 'Use ROW_NUMBER to find the product with the most revenue in each category.'),
+  card('6. Say it out loud', 'Explain why a churn model trained on today’s customer table, instead of the table as it was on each customer’s cutoff date, can look great and fail in production.', 'keep'),
+];
+
+const DW_SQL_PRACTICE = `-- setup: a tiny star schema
+CREATE TABLE dim_product (product_key INT, name TEXT, category TEXT);
+INSERT INTO dim_product VALUES (1,'Phone','Electronics'), (2,'Headphones','Electronics'),
+  (3,'T-shirt','Clothing'), (4,'Jeans','Clothing');
+CREATE TABLE dim_customer (customer_key INT, customer_id TEXT, city TEXT,
+  valid_from TEXT, valid_to TEXT);
+INSERT INTO dim_customer VALUES (1,'C-17','Lahore','2025-01-01','2026-02-01'),
+  (2,'C-17','Karachi','2026-02-01','9999-12-31'), (3,'C-23','London','2025-01-01','9999-12-31');
+CREATE TABLE fact_sales (order_id INT, day TEXT, customer_key INT,
+  product_key INT, amount INT);
+INSERT INTO fact_sales VALUES (1,'2026-01-05',1,1,300), (1,'2026-01-05',1,2,100),
+  (2,'2026-01-20',3,3,45), (3,'2026-02-03',2,4,60), (4,'2026-02-10',3,1,300),
+  (5,'2026-03-01',2,3,45);
+
+-- P1 grain: lines vs orders
+SELECT COUNT(*) AS lines, COUNT(DISTINCT order_id) AS orders FROM fact_sales;
+
+-- P2 star query: revenue per category
+SELECT p.category, SUM(f.amount) AS revenue
+FROM fact_sales f JOIN dim_product p USING (product_key)
+GROUP BY p.category ORDER BY revenue DESC;
+
+-- P3 window: running revenue by month
+SELECT substr(day, 1, 7) AS month, SUM(amount) AS revenue,
+       SUM(SUM(amount)) OVER (ORDER BY substr(day, 1, 7)) AS running
+FROM fact_sales GROUP BY month;
+
+-- P4 type 2 lookup: where did C-17 live on 2026-02-15?
+SELECT city FROM dim_customer
+WHERE customer_id = 'C-17'
+  AND valid_from <= '2026-02-15' AND '2026-02-15' < valid_to;
+
+-- P5 best seller in each category
+SELECT category, name, revenue FROM (
+  SELECT p.category, p.name, SUM(f.amount) AS revenue,
+         ROW_NUMBER() OVER (PARTITION BY p.category
+                            ORDER BY SUM(f.amount) DESC) AS rn
+  FROM fact_sales f JOIN dim_product p USING (product_key)
+  GROUP BY p.category, p.name)
+WHERE rn = 1 ORDER BY category;`;
+const DW_OUT_PRACTICE = `-- sqlite 3.45.1
+P1 lines | orders
+   6 | 5
+P2 category | revenue
+   Electronics | 700
+   Clothing | 150
+P3 month | revenue | running
+   2026-01 | 445 | 445
+   2026-02 | 360 | 805
+   2026-03 | 45 | 850
+P4 city
+   Karachi
+P5 category | name | revenue
+   Clothing | T-shirt | 90
+   Electronics | Phone | 600`;
+
 const parts: [string, string][] = [
   ['-- 1. app database (OLTP), sqlite3 app.db: one order at a time\n--    and one report over every order', `${SQL_OLTP}\n\n${SQL_OLAP}`],
   ['-- 2. the warehouse, sqlite3 shop_dw.db: dimension tables', SQL_DIMS],
@@ -287,6 +371,7 @@ const parts: [string, string][] = [
   ['-- 9. column storage: CSV vs Parquet (duckdb sales.db)', `${SQL_BIG}\n${SQL_PARQUET}`],
   ['-- 10. partitions: one folder per month', SQL_PART],
   ['-- 11. a training set: features before the cutoff, label after', SQL_TRAIN],
+  ['-- 12. practice: five queries on a tiny star schema (sqlite)', DW_SQL_PRACTICE],
 ];
 const code = parts.map(([h, s]) => `${h}\n${s}`).join('\n\n');
 /** Code-panel lines of part k (its comment lines and its snippet). */
@@ -742,6 +827,47 @@ export const lesson: Lesson = {
       col(
         output(OUT_TRAIN, { title: 'sqlite3 shop_dw.db · training set', tone: (i) => (i === 2 ? 'hot' : '') }),
         callout('features: <strong>before</strong> 15 Feb &nbsp;|&nbsp; label: <strong>after</strong> it'),
+      ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about data warehouses',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
+      'SQL interviews for data and ML roles lean on 2 (grain), 5 (slowly changing dimensions) and 9 (window functions); 10 is the question that shows you can build training data correctly.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'If you are asked to write SQL live, say the grain of each table before you join. Most wrong answers come from joining two tables of different grain and summing.' },
+    view: () => row(col(...DW_QA.slice(0, 5)), col(...DW_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise yourself before you look at the answers. The setup at the top builds a tiny star schema; every query ran in sqlite 3.45 through Python’s sqlite3 module, and the output under the code is its real output.',
+      'Exercises 3 and 5 use window functions, the SQL skill interviewers test most: SUM(...) OVER for running totals and ROW_NUMBER() OVER (PARTITION BY ...) for the top row in each group.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Predict the output before you run your code.',
+      'Write the code without looking at the solution.',
+      'Compare with the P1 to P5 lines.',
+      'Change one number or row and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Add a dim_date table with month and weekday, and rewrite practice 3 to group by d.month through the join instead of substr on the day.' },
+    lines: span(code, '-- 12. practice', 'WHERE rn = 1'),
+    view: () => row(
+      col(...DW_PRACTICE_CARDS),
+      col(
+        codeBox(DW_SQL_PRACTICE, 'sql', 'practice.sql'),
+        output(DW_OUT_PRACTICE, { title: 'Answers', tone: () => '' }),
       ),
     ),
   },
