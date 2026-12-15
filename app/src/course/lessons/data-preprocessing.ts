@@ -7,6 +7,9 @@
 // before and after its transformer, and the finished 26-column matrix.
 // Every output below was printed by Python 3.11 with pandas 2.0.3, NumPy 1.25.2
 // and scikit-learn 1.3.0 (run, not typed), with random_state fixed everywhere.
+// Added later for interview readiness: which models need scaling (wine data),
+// 10 interview questions and 5 exercises, run with scikit-learn 1.10, pandas
+// 3.1 and NumPy 2.5 on Python 3.13.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
@@ -74,6 +77,14 @@ imp = SimpleImputer(strategy="median")      # spend -> 25.0
 from sklearn.preprocessing import StandardScaler
 num = make_pipeline(imp, StandardScaler())
 
+# 5b. who needs scaling? (178 wines, 13 columns)
+from sklearn.datasets import load_wine
+from sklearn.model_selection import cross_val_score
+from sklearn.neighbors import KNeighborsClassifier
+Xw, yw = load_wine(return_X_y=True)
+knn = make_pipeline(StandardScaler(), KNeighborsClassifier())
+cross_val_score(knn, Xw, yw, cv=5).mean()   # 0.95, raw 0.69
+
 # 6. categories -> 0/1 columns
 from sklearn.preprocessing import OneHotEncoder
 ohe = OneHotEncoder(handle_unknown="ignore")
@@ -113,7 +124,119 @@ from sklearn.linear_model import LogisticRegression
 model = make_pipeline(prep,
     LogisticRegression(class_weight="balanced"))
 model.fit(X_tr, y_tr)
-model.predict(X_te)                # [0 0 1 0]`;
+model.predict(X_te)                # [0 0 1 0]
+
+# 12. practice: five small exercises
+import numpy as np, pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
+
+# P1 keep the rare class in both parts
+y = np.array([1] * 10 + [0] * 90)
+X = np.arange(100).reshape(-1, 1)
+_, _, y_tr, y_te = train_test_split(X, y, test_size=0.2, stratify=y,
+                                    random_state=0)
+print("P1", y_tr.sum(), y_te.sum())
+
+# P2 fit the scaler on train only
+tr, te = np.array([[10.0], [20.0], [30.0]]), np.array([[40.0], [50.0]])
+sc = StandardScaler().fit(tr)
+print("P2", sc.mean_[0], sc.transform(te).ravel().round(2).tolist())
+
+# P3 a country never seen in training
+ohe = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
+ohe.fit(pd.DataFrame({"country": ["PK", "UK", "US", "PK"]}))
+print("P3", ohe.transform(pd.DataFrame({"country": ["UK", "FR"]})).tolist())
+
+# P4 sizes in their real order
+enc = OrdinalEncoder(categories=[["S", "M", "L", "XL"]])
+print("P4", enc.fit_transform(pd.DataFrame({"size": ["L", "S", "XL", "M"]})).ravel().tolist())
+
+# P5 months on a circle: December is next to January
+m = np.array([12, 1, 6])
+pts = np.c_[np.sin(2 * np.pi * m / 12), np.cos(2 * np.pi * m / 12)]
+print("P5", round(np.linalg.norm(pts[0] - pts[1]), 2),
+      round(np.linalg.norm(pts[0] - pts[2]), 2), abs(12 - 1))`;
+
+const PY_WHO = `from sklearn.datasets import load_wine
+from sklearn.model_selection import cross_val_score
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import make_pipeline
+
+X, y = load_wine(return_X_y=True)          # 178 wines, 13 columns
+print("column ranges:", round(X.min(0).min(), 2), "to", round(X.max(0).max()))
+for name, model in [("k-nearest neighbours", KNeighborsClassifier()),
+                    ("decision tree", DecisionTreeClassifier(random_state=0))]:
+    raw = cross_val_score(model, X, y, cv=5).mean()
+    scaled = cross_val_score(make_pipeline(StandardScaler(), model),
+                             X, y, cv=5).mean()
+    print(f"{name:21} raw {raw:.2f}  scaled {scaled:.2f}")`;
+const OUT_WHO = `column ranges: 0.13 to 1680
+k-nearest neighbours  raw 0.69  scaled 0.95
+decision tree         raw 0.89  scaled 0.89`;
+
+const card = (head: string, html: string, tone: Tone = '') =>
+  `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
+
+const PP_QA = [
+  card('1. Why split before any preprocessing?', 'Anything learned from the data (a mean, a median, a vocabulary, the categories) must come from the training part only, or the test score includes information the model would never have in real use. Split first, then fit every transformer on train (steps 2 and 3).'),
+  card('2. What is data leakage? Give two examples.', 'The model sees information at training time that it will not have at prediction time. Examples: scaling with the mean of all rows, a feature that is only filled in after the outcome (a “cancelled_reason” column for churn), or duplicates across train and test (step 3).'),
+  card('3. When do you stratify a split?', 'When the classes are uneven, so both parts keep the same class mix: 10 positives in 100 gave 8 in train and 2 in test (practice 1). Without it a small test set can end up with no positives at all (step 2).'),
+  card('4. Min-max, standard or robust scaling?', 'Standard (mean 0, std 1) is the usual default; min-max (0 to 1) when a model wants bounded inputs, such as pixel values; robust (median and IQR) when the column has extreme values that would squash everyone else (step 5).'),
+  card('5. Which models need scaling?', 'Distance and gradient based ones: k-NN, k-means, SVM, PCA, regularised linear models, neural networks. Trees and boosted trees do not: k-NN went from 0.69 to 0.95 with scaling, the tree stayed at 0.89 (step 6).'),
+  card('6. One-hot or ordinal encoding?', 'One-hot for categories with no order (country), so the model does not invent one; ordinal for ordered ones (basic < pro < premium), with the order written out, because the default alphabetical order is wrong (steps 7 and 8, practice 4).'),
+  card('7. A category appears in production that training never saw. What happens?', 'A default OneHotEncoder raises an error and the request fails. handle_unknown="ignore" encodes it as all zeros instead (practice 3); min_frequency groups rare categories, and logging unseen values tells you when to retrain (step 7).'),
+  card('8. How do you encode dates?', 'Turn them into numbers the model can use: age or tenure in days, and parts such as month and weekday. Encode cyclical parts with sin and cos so December sits next to January (step 9, practice 5).'),
+  card('9. Why put preprocessing inside a Pipeline or ColumnTransformer?', 'One object fits every step on train and applies the same steps to new data, so nothing leaks in cross-validation, and you save and deploy one file. It also avoids training and serving code doing slightly different things (step 11).'),
+  card('10. How do you handle class imbalance?', 'First choose the right metric (recall, precision, F1, PR-AUC, not accuracy). Then weight the rare class (class_weight="balanced"), resample the training part only, or move the decision threshold (step 12).'),
+];
+
+const PP_PRACTICE_CARDS = [
+  card('1. Stratify', 'Split 100 rows with 10 positives into 80/20, stratified. How many positives land in each part?'),
+  card('2. Train-only scaler', 'Fit a StandardScaler on 10, 20, 30, then transform 40 and 50. What mean did it learn, and what values come out?'),
+  card('3. Unseen category', 'Fit a one-hot encoder with handle_unknown="ignore" on PK, UK, US. Transform UK and FR.'),
+  card('4. Real order', 'Encode sizes L, S, XL, M with the order S < M < L < XL.'),
+  card('5. Months on a circle', 'Encode months 12, 1 and 6 as sin and cos. How far is December from January, and from June? Compare with plain 12 − 1.'),
+  card('6. Say it out loud', 'Explain why a test score went down after you moved the scaler inside the cross-validation pipeline, and why the lower score is the honest one.', 'keep'),
+];
+
+const PP_PY_PRACTICE = `import numpy as np, pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
+
+# P1 keep the rare class in both parts
+y = np.array([1] * 10 + [0] * 90)
+X = np.arange(100).reshape(-1, 1)
+_, _, y_tr, y_te = train_test_split(X, y, test_size=0.2, stratify=y,
+                                    random_state=0)
+print("P1", y_tr.sum(), y_te.sum())
+
+# P2 fit the scaler on train only
+tr, te = np.array([[10.0], [20.0], [30.0]]), np.array([[40.0], [50.0]])
+sc = StandardScaler().fit(tr)
+print("P2", sc.mean_[0], sc.transform(te).ravel().round(2).tolist())
+
+# P3 a country never seen in training
+ohe = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
+ohe.fit(pd.DataFrame({"country": ["PK", "UK", "US", "PK"]}))
+print("P3", ohe.transform(pd.DataFrame({"country": ["UK", "FR"]})).tolist())
+
+# P4 sizes in their real order
+enc = OrdinalEncoder(categories=[["S", "M", "L", "XL"]])
+print("P4", enc.fit_transform(pd.DataFrame({"size": ["L", "S", "XL", "M"]})).ravel().tolist())
+
+# P5 months on a circle: December is next to January
+m = np.array([12, 1, 6])
+pts = np.c_[np.sin(2 * np.pi * m / 12), np.cos(2 * np.pi * m / 12)]
+print("P5", round(np.linalg.norm(pts[0] - pts[1]), 2),
+      round(np.linalg.norm(pts[0] - pts[2]), 2), abs(12 - 1))`;
+const PP_OUT_PRACTICE = `P1 8 2
+P2 20.0 [2.45, 3.67]
+P3 [[0.0, 1.0, 0.0], [0.0, 0.0, 0.0]]
+P4 [2.0, 0.0, 3.0, 1.0]
+P5 0.52 2.0 11`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 // Each snippet ran after the code panel up to its step (the data, the step-2
@@ -504,6 +627,46 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Who needs it?',
+    title: 'Which models need scaling, and which do not',
+    kind: 'Concept',
+    body: [
+      'A real test makes the rule from step 5 concrete. The wine dataset (it ships with scikit-learn) has 178 wines and 13 measurements, from about 0.13 (a small acid amount) up to 1,680 (proline). The script scored two models with 5-fold cross-validation, once on the raw numbers and once with a StandardScaler in front.',
+      '<strong>k-nearest neighbours</strong> jumped from 0.69 to 0.95. It compares wines by distance, so unscaled, the one column in the thousands decides almost everything. The <strong>decision tree</strong> scored 0.89 both ways: a tree only asks “is this column above some value?”, one column at a time, and scaling a column does not change which rows are above or below a split.',
+      'Rule of thumb: scale for anything built on distances or on gradient steps (k-NN, k-means, SVM, PCA, linear and logistic regression with regularisation, neural networks). Trees, random forests and gradient-boosted trees do not need it, though it does no harm.',
+    ],
+    example: { title: 'Read the output', steps: [
+      'Column ranges: from 0.13 to 1,680, four orders of magnitude.',
+      'k-NN: raw <strong>0.69</strong> → scaled <strong>0.95</strong>.',
+      'Decision tree: 0.89 → 0.89, no change.',
+      'The scaler sits inside the pipeline, so each fold fits it on its own training part (no leakage, step 3).',
+    ] },
+    note: { title: 'In AI', text: 'Neural networks are trained by gradient descent, so their inputs are almost always standardised, and inside the network, layers such as batch norm and layer norm keep rescaling the numbers for the same reason.' },
+    plain: [
+      { term: 'distance-based model', means: 'A model that decides by how far apart two rows are, like k-nearest neighbours or k-means.', everyday: 'Judging who lives nearest by adding metres and kilometres as if they were the same unit.', ai: 'Needs every column on a similar scale.' },
+      { term: 'split-based model', means: 'A tree that asks yes/no questions about one column at a time.', everyday: 'Sorting coins by “heavier than 5 g?”: the unit you weigh in does not change the answer.', ai: 'Trees and boosted trees work on raw numbers.' },
+      { term: 'cross_val_score', means: 'Scores a model on k different train/test splits and returns each score.', everyday: 'Five practice exams instead of one.', ai: 'A fairer comparison of two set-ups than one split.' },
+    ],
+    lines: span(code, '# 5b. who needs scaling', 'cross_val_score(knn'),
+    facts: [
+      { label: 'Wines · columns', value: '178 · 13' },
+      { label: 'k-NN raw → scaled', value: '0.69 → 0.95', hot: true },
+      { label: 'Tree raw → scaled', value: '0.89 → 0.89' },
+    ],
+    view: () => row(
+      codeBox(PY_WHO, 'python', 'who_needs_scaling.py'),
+      col(
+        output(OUT_WHO, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : i === 2 ? 'b' : '') }),
+        table({ title: 'does it need scaling?', cols: ['model', 'scale?', 'why'], wave: true, rows: [
+          ['k-NN, k-means, SVM, PCA', 'yes', 'distances'],
+          ['linear / logistic + penalty', 'yes', 'penalty and gradient steps'],
+          ['neural networks', 'yes', 'gradient steps'],
+          ['trees, forests, boosting', 'no', 'one column per split'],
+        ], rowTone: (i) => (i === 3 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
     label: 'One-hot',
     title: 'One-hot: one 0/1 column per category',
     kind: 'Step',
@@ -755,6 +918,47 @@ export const lesson: Lesson = {
           rows: [['always stay', '0.952'], ['plain', '0.984'], ['balanced', '0.984']],
           check: { head: 'churners caught', cell: (i) => bar([0, 8 / 12, 11 / 12][i], ['0 / 12', '8 / 12', '11 / 12'][i], (['drop', '', 'keep'] as Tone[])[i]) },
           rowTone: (i) => (i === 2 ? 'keep' : '') }),
+      ),
+    ),
+  },
+  {
+    label: 'Interview',
+    title: 'Ten questions interviewers ask about preprocessing',
+    kind: 'Interview',
+    body: [
+      'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
+      'Leakage (1 and 2) is the most common follow-up question in machine learning interviews, often asked as “your validation score is great but production is bad: why?”. Questions 5 and 7 test whether you have shipped a model, not just trained one.',
+    ],
+    example: { title: 'A one-minute answer, in four moves', steps: [
+      'Say what it is in one plain sentence.',
+      'Give an example from a real run.',
+      'Say when it matters or when you would use it.',
+      'Name the trade-off or the common mistake.',
+    ] },
+    note: { title: 'Watch out', text: 'If asked to preprocess on a whiteboard, write the split first. Writing fit_transform on the whole table before the split is the mistake interviewers look for.' },
+    view: () => row(col(...PP_QA.slice(0, 5)), col(...PP_QA.slice(5))),
+  },
+  {
+    label: 'Practice',
+    title: 'Five exercises, with checked answers',
+    kind: 'Practice',
+    body: [
+      'Do each exercise yourself before you look at the answers. All five run on tiny arrays built in the script, with NumPy, pandas and scikit-learn; the output under the code is its real output.',
+      'Exercise 2 is the one to understand: the scaler learned mean 20 from training data, so the test values come out at 2.45 and 3.67, far from 0. That is correct; a test set should not be re-centred on itself.',
+    ],
+    example: { title: 'How to practise each one', steps: [
+      'Predict the output before you run your code.',
+      'Write the code without looking at the solution.',
+      'Compare with the P1 to P5 lines.',
+      'Change one number or row and predict the new result before you rerun.',
+    ] },
+    note: { title: 'Stretch', text: 'Build a pipeline for the wine data with a ColumnTransformer that scales only the five widest columns, and check whether k-NN still reaches about 0.95.' },
+    lines: span(code, '# 12. practice', 'print("P5"'),
+    view: () => row(
+      col(...PP_PRACTICE_CARDS),
+      col(
+        codeBox(PP_PY_PRACTICE, 'python', 'practice.py'),
+        output(PP_OUT_PRACTICE, { title: 'Answers', tone: () => '' }),
       ),
     ),
   },

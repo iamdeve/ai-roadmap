@@ -58,7 +58,7 @@ const PARSED_PRICE = ['19.99', '24.50', '19.99', '22.00', '21.50', '23.00', '18.
 /** Step 7: prices after the type fix (11 rows). */
 const PRICES = [19.99, 24.5, 19.99, 22, 21.5, 23, 18.75, 2150, 20, 21, 22.5];
 
-/** reviews_clean.csv (7 rows), as saved in step 11. */
+/** reviews_clean.csv (7 rows), as saved in step 12. */
 const CLEAN: [number, string, string, string, string, string][] = [
   [1, 'UK', '34.0', '19.99', '5.0', 'love it. works great'],
   [2, 'UK', '28.0', '24.50', '4.0', 'good value'],
@@ -826,7 +826,7 @@ export const lesson: Lesson = {
     title: 'One reproducible cleaning function, with a log',
     kind: 'Step',
     body: [
-      'Steps 3 to 9 each became a small function in <code>steps.py</code> that takes a DataFrame and returns a cleaned one. <code>run()</code> calls them in order and prints a <strong>log</strong> line after each: the rows and the NaN left.',
+      'Steps 3 to 8 and 10 each became a small function in <code>steps.py</code> that takes a DataFrame and returns a cleaned one. <code>run()</code> calls them in order and prints a <strong>log</strong> line after each: the rows and the NaN left.',
       '<strong>Reproducible</strong> means anyone gets the exact same clean file by running the code on the raw file. So never edit the raw file by hand and never fix cells in a spreadsheet: every decision lives in code. When new reviews arrive, one call cleans them the same way.',
       'Read the log like a bank statement. Rows drop only where expected; NaN go up in the rule and outlier steps (bad values became holes) and down to 0 when we fill. A sudden big drop in one line is the first sign that a step is broken.',
     ],
