@@ -41,6 +41,7 @@ import { lesson as wordEmbeddings } from './lessons/word-embeddings';
 import { lesson as attentionMechanisms } from './lessons/attention-mechanisms';
 import { lesson as transformerArchitecture } from './lessons/transformer-architecture';
 import { lesson as textClassification } from './lessons/text-classification';
+import { lesson as namedEntityRecognition } from './lessons/named-entity-recognition';
 import { roadmap } from './roadmap';
 import type { Lesson, LessonRef, Section } from './types';
 
@@ -48,7 +49,7 @@ export { roadmap };
 export type { Fact, Lesson, LessonRef, Section, Step } from './types';
 
 /** Lessons that have been written. Everything else shows a placeholder. */
-const written: Lesson[] = [linearAlgebra, calculus, probabilityStatistics, optimization, discreteMathematics, python, sql, dataStructuresAlgorithms, objectOrientedProgramming, gitGithub, linuxCommandLine, numpy, pandas, matplotlib, scikitLearn, jupyterNotebook, pythonApis, dataCollection, dataCleaning, dataPreprocessing, etlEltPipelines, dataWarehousing, featureEngineering, supervisedLearning, unsupervisedLearning, reinforcementLearning, regressionClassification, clustering, modelEvaluation, hyperparameterTuning, neuralNetworks, cnns, rnnsLstms, transformers, pytorch, tensorflow, gpuComputing, tokenization, wordEmbeddings, attentionMechanisms, transformerArchitecture, textClassification];
+const written: Lesson[] = [linearAlgebra, calculus, probabilityStatistics, optimization, discreteMathematics, python, sql, dataStructuresAlgorithms, objectOrientedProgramming, gitGithub, linuxCommandLine, numpy, pandas, matplotlib, scikitLearn, jupyterNotebook, pythonApis, dataCollection, dataCleaning, dataPreprocessing, etlEltPipelines, dataWarehousing, featureEngineering, supervisedLearning, unsupervisedLearning, reinforcementLearning, regressionClassification, clustering, modelEvaluation, hyperparameterTuning, neuralNetworks, cnns, rnnsLstms, transformers, pytorch, tensorflow, gpuComputing, tokenization, wordEmbeddings, attentionMechanisms, transformerArchitecture, textClassification, namedEntityRecognition];
 const byId = new Map(written.map((l) => [l.id, l]));
 
 export interface Located {
