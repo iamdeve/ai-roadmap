@@ -51,6 +51,7 @@ import { lesson as contextWindows } from './lessons/context-windows';
 import { lesson as llmTokenization } from './lessons/llm-tokenization';
 import { lesson as fineTuning } from './lessons/fine-tuning';
 import { lesson as modelQuantization } from './lessons/model-quantization';
+import { lesson as textGeneration } from './lessons/text-generation';
 import { roadmap } from './roadmap';
 import type { Lesson, LessonRef, Section } from './types';
 
@@ -58,7 +59,7 @@ export { roadmap };
 export type { Fact, Lesson, LessonRef, Section, Step } from './types';
 
 /** Lessons that have been written. Everything else shows a placeholder. */
-const written: Lesson[] = [linearAlgebra, calculus, probabilityStatistics, optimization, discreteMathematics, python, sql, dataStructuresAlgorithms, objectOrientedProgramming, gitGithub, linuxCommandLine, numpy, pandas, matplotlib, scikitLearn, jupyterNotebook, pythonApis, dataCollection, dataCleaning, dataPreprocessing, etlEltPipelines, dataWarehousing, featureEngineering, supervisedLearning, unsupervisedLearning, reinforcementLearning, regressionClassification, clustering, modelEvaluation, hyperparameterTuning, neuralNetworks, cnns, rnnsLstms, transformers, pytorch, tensorflow, gpuComputing, tokenization, wordEmbeddings, attentionMechanisms, transformerArchitecture, textClassification, namedEntityRecognition, semanticSearch, llmFundamentals, gptArchitecture, openSourceLlms, promptEngineering, contextWindows, llmTokenization, fineTuning, modelQuantization];
+const written: Lesson[] = [linearAlgebra, calculus, probabilityStatistics, optimization, discreteMathematics, python, sql, dataStructuresAlgorithms, objectOrientedProgramming, gitGithub, linuxCommandLine, numpy, pandas, matplotlib, scikitLearn, jupyterNotebook, pythonApis, dataCollection, dataCleaning, dataPreprocessing, etlEltPipelines, dataWarehousing, featureEngineering, supervisedLearning, unsupervisedLearning, reinforcementLearning, regressionClassification, clustering, modelEvaluation, hyperparameterTuning, neuralNetworks, cnns, rnnsLstms, transformers, pytorch, tensorflow, gpuComputing, tokenization, wordEmbeddings, attentionMechanisms, transformerArchitecture, textClassification, namedEntityRecognition, semanticSearch, llmFundamentals, gptArchitecture, openSourceLlms, promptEngineering, contextWindows, llmTokenization, fineTuning, modelQuantization, textGeneration];
 const byId = new Map(written.map((l) => [l.id, l]));
 
 export interface Located {
