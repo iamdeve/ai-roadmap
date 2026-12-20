@@ -10,6 +10,11 @@
 // NumPy 1.25 (run, not typed); step 11 and the practice answers were added
 // later and printed by Python 3.13 with NumPy 2.5.5. PyTorch is not installed
 // here, so it is only named in the notes; the NumPy code does the same maths.
+//
+// Added in December 2026 after a math gap check: L1 and L2 regularisation,
+// convexity and early stopping; gradient clipping, warmup, Newton's method and
+// Lagrange multipliers; 3 interview questions and practice 6 to 8, run with
+// NumPy 2.5.5 on Python 3.13.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
@@ -65,6 +70,49 @@ b -= lr * 2 * err.mean()
 # raw sizes: lr 1e-4 too slow, 2e-4 blows up
 # scaled sizes: lr 0.1, 50 steps -> best MSE 7.2
 
+# regularisation, convexity, early stopping
+import numpy as np
+rng = np.random.default_rng(0)
+X = rng.normal(size=(40, 8)); true_w = np.array([3, -2, 0, 0, 0, 0, 0, 0.0])        # only 2 features matter
+y = X @ true_w + rng.normal(0, 0.5, 40)
+def fit(l1=0.0, l2=0.0, lr=0.05, steps=2000):
+    w = np.zeros(8)
+    for _ in range(steps):
+        g = 2 * X.T @ (X @ w - y) / len(y) + 2 * l2 * w       # L2 adds 2·l2·w to the gradient (weight decay)
+        w = w - lr * g
+        w = np.sign(w) * np.maximum(np.abs(w) - lr * l1, 0)   # L1 step: shrink toward 0, stop at exactly 0
+    return w
+for name, w in [('none', fit()), ('L2 0.5', fit(l2=0.5)), ('L1 0.3', fit(l1=0.3))]:
+    print('%-7s %s  zeros %d' % (name, (w.round(2) + 0.0).tolist(), int((w == 0).sum())))
+xs = np.linspace(-2, 2, 5)
+print('convex x^2: second derivative 2 everywhere;', 'x^4 - 3x^2 at', xs.tolist(), '->', (12 * xs ** 2 - 6).tolist())
+val = [1.0, 0.7, 0.52, 0.45, 0.43, 0.44, 0.47, 0.51]                              # validation loss per epoch
+best = int(np.argmin(val)); patience = 2
+stop = next(e for e in range(len(val)) if e - best >= patience and e > best)
+print('early stopping: best epoch %d (loss %.2f), stopped at epoch %d, restore the best weights' % (best, val[best], stop))
+
+# clipping, warmup, Newton, Lagrange
+import numpy as np
+g = np.array([30.0, -40.0])                                  # an exploding gradient, norm 50
+max_norm = 5.0
+clipped = g * min(1, max_norm / np.linalg.norm(g))           # clip by norm: same direction, shorter
+print(np.linalg.norm(g), clipped, round(float(np.linalg.norm(clipped)), 3))
+peak, warm, total = 3e-4, 100, 1000
+lr = lambda t: peak * t / warm if t < warm else peak * 0.5 * (1 + np.cos(np.pi * (t - warm) / (total - warm)))
+print('warmup + cosine:', ['%.1e' % lr(t) for t in (0, 50, 100, 550, 1000)])
+A = np.array([[3.0, 1.0], [1.0, 2.0]]); b = np.array([1.0, 1.0])  # loss = ½ wᵀAw − bᵀw, a bowl
+grad = lambda w: A @ w - b
+w_newton = np.zeros(2) - np.linalg.solve(A, grad(np.zeros(2)))   # Newton: divide the gradient by the curvature
+w = np.zeros(2); steps = 0
+while np.linalg.norm(grad(w)) > 1e-6:
+    w = w - 0.3 * grad(w); steps += 1
+print('Newton: 1 step ->', w_newton.round(4), '| gradient descent:', steps, 'steps ->', w.round(4))
+# maximise area x*y with x + y = 10: at the best point, grad(xy) = lambda * grad(x + y)
+x = y = 10 / 2; lam = y                                      # from y = lam, x = lam, x + y = 10
+print('Lagrange: x = %.0f, y = %.0f, area %.0f, lambda %.0f' % (x, y, x * y, lam))
+grid = np.linspace(0, 10, 101)
+print('check on a grid: best x %.1f, area %.1f' % (grid[(grid * (10 - grid)).argmax()], (grid * (10 - grid)).max()))
+
 # practice: solutions (each runs on its own)
 # P1. two steps by hand
 import math
@@ -100,7 +148,18 @@ for _ in range(300):
     w -= 0.3 * 2 * (err * x).mean()
     b -= 0.3 * 2 * err.mean()
 print("P5 gradient descent w", round(w, 3), "b", round(b, 3),
-      "| polyfit", np.polyfit(x, y, 1).round(3))`;
+      "| polyfit", np.polyfit(x, y, 1).round(3))
+
+# P6. clip the gradient [6, 8] to a norm of at most 1
+g = np.array([6.0, 8.0])
+print("P6", (g * min(1, 1 / np.linalg.norm(g))).round(3).tolist())
+
+# P7. one Newton step on loss (w - 3)^2 from w = 0: w - f'(w) / f''(w)
+w = 0.0
+print("P7", w - (2 * (w - 3)) / 2)
+
+# P8. linear warmup over 100 steps to a peak of 1e-3: the rate at step 25
+print("P8", 1e-3 * 25 / 100)`;
 
 // ---------------------------------------------------------------- snippets + real outputs
 const PY_LOSS = `def loss(w):
@@ -339,7 +398,18 @@ for _ in range(300):
     w -= 0.3 * 2 * (err * x).mean()
     b -= 0.3 * 2 * err.mean()
 print("P5 gradient descent w", round(w, 3), "b", round(b, 3),
-      "| polyfit", np.polyfit(x, y, 1).round(3))`;
+      "| polyfit", np.polyfit(x, y, 1).round(3))
+
+# P6. clip the gradient [6, 8] to a norm of at most 1
+g = np.array([6.0, 8.0])
+print("P6", (g * min(1, 1 / np.linalg.norm(g))).round(3).tolist())
+
+# P7. one Newton step on loss (w - 3)^2 from w = 0: w - f'(w) / f''(w)
+w = 0.0
+print("P7", w - (2 * (w - 3)) / 2)
+
+# P8. linear warmup over 100 steps to a peak of 1e-3: the rate at step 25
+print("P8", 1e-3 * 25 / 100)`;
 const OUT_PRACTICE = `P1 step 1 w = 0.6
 P1 step 2 w = 1.08
 P2 lr 0.9 after 20 steps w = 2.97
@@ -349,10 +419,64 @@ P3 formula -4 | numeric -4.0
 P4 batch 32 -> 313 updates per epoch
 P4 batch 256 -> 40 updates per epoch
 P4 batch 10000 -> 1 updates per epoch
-P5 gradient descent w 1.987 b 0.992 | polyfit [1.987 0.992]`;
+P5 gradient descent w 1.987 b 0.992 | polyfit [1.987 0.992]
+P6 [0.6, 0.8]
+P7 3.0
+P8 0.00025`;
 
 // ---------------------------------------------------------------- interview and practice cards
 /** A left-aligned card: a question or an exercise, then its answer. */
+// added in December 2026 after a gap check (Python 3.13, NumPy 2.5.5, SciPy 1.18.1, SymPy)
+const PY_REG = `import numpy as np
+rng = np.random.default_rng(0)
+X = rng.normal(size=(40, 8)); true_w = np.array([3, -2, 0, 0, 0, 0, 0, 0.0])        # only 2 features matter
+y = X @ true_w + rng.normal(0, 0.5, 40)
+def fit(l1=0.0, l2=0.0, lr=0.05, steps=2000):
+    w = np.zeros(8)
+    for _ in range(steps):
+        g = 2 * X.T @ (X @ w - y) / len(y) + 2 * l2 * w       # L2 adds 2·l2·w to the gradient (weight decay)
+        w = w - lr * g
+        w = np.sign(w) * np.maximum(np.abs(w) - lr * l1, 0)   # L1 step: shrink toward 0, stop at exactly 0
+    return w
+for name, w in [('none', fit()), ('L2 0.5', fit(l2=0.5)), ('L1 0.3', fit(l1=0.3))]:
+    print('%-7s %s  zeros %d' % (name, (w.round(2) + 0.0).tolist(), int((w == 0).sum())))
+xs = np.linspace(-2, 2, 5)
+print('convex x^2: second derivative 2 everywhere;', 'x^4 - 3x^2 at', xs.tolist(), '->', (12 * xs ** 2 - 6).tolist())
+val = [1.0, 0.7, 0.52, 0.45, 0.43, 0.44, 0.47, 0.51]                              # validation loss per epoch
+best = int(np.argmin(val)); patience = 2
+stop = next(e for e in range(len(val)) if e - best >= patience and e > best)
+print('early stopping: best epoch %d (loss %.2f), stopped at epoch %d, restore the best weights' % (best, val[best], stop))`;
+const OUT_REG = `none    [2.95, -2.03, 0.0, -0.08, -0.03, -0.08, -0.02, 0.03]  zeros 0
+L2 0.5  [1.59, -1.17, 0.09, -0.21, -0.09, 0.1, -0.2, 0.14]  zeros 0
+L1 0.3  [2.75, -1.83, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]  zeros 6
+convex x^2: second derivative 2 everywhere; x^4 - 3x^2 at [-2.0, -1.0, 0.0, 1.0, 2.0] -> [42.0, 6.0, -6.0, 6.0, 42.0]
+early stopping: best epoch 4 (loss 0.43), stopped at epoch 6, restore the best weights`;
+const PY_TRICKS = `import numpy as np
+g = np.array([30.0, -40.0])                                  # an exploding gradient, norm 50
+max_norm = 5.0
+clipped = g * min(1, max_norm / np.linalg.norm(g))           # clip by norm: same direction, shorter
+print(np.linalg.norm(g), clipped, round(float(np.linalg.norm(clipped)), 3))
+peak, warm, total = 3e-4, 100, 1000
+lr = lambda t: peak * t / warm if t < warm else peak * 0.5 * (1 + np.cos(np.pi * (t - warm) / (total - warm)))
+print('warmup + cosine:', ['%.1e' % lr(t) for t in (0, 50, 100, 550, 1000)])
+A = np.array([[3.0, 1.0], [1.0, 2.0]]); b = np.array([1.0, 1.0])  # loss = ½ wᵀAw − bᵀw, a bowl
+grad = lambda w: A @ w - b
+w_newton = np.zeros(2) - np.linalg.solve(A, grad(np.zeros(2)))   # Newton: divide the gradient by the curvature
+w = np.zeros(2); steps = 0
+while np.linalg.norm(grad(w)) > 1e-6:
+    w = w - 0.3 * grad(w); steps += 1
+print('Newton: 1 step ->', w_newton.round(4), '| gradient descent:', steps, 'steps ->', w.round(4))
+# maximise area x*y with x + y = 10: at the best point, grad(xy) = lambda * grad(x + y)
+x = y = 10 / 2; lam = y                                      # from y = lam, x = lam, x + y = 10
+print('Lagrange: x = %.0f, y = %.0f, area %.0f, lambda %.0f' % (x, y, x * y, lam))
+grid = np.linspace(0, 10, 101)
+print('check on a grid: best x %.1f, area %.1f' % (grid[(grid * (10 - grid)).argmax()], (grid * (10 - grid)).max()))`;
+const OUT_TRICKS = `50.0 [ 3. -4.] 5.0
+warmup + cosine: ['0.0e+00', '1.5e-04', '3.0e-04', '1.5e-04', '0.0e+00']
+Newton: 1 step -> [0.2 0.4] | gradient descent: 24 steps -> [0.2 0.4]
+Lagrange: x = 5, y = 5, area 25, lambda 5
+check on a grid: best x 5.0, area 25.0`;
+
 const card = (head: string, html: string, tone: Tone = '') =>
   `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
 
@@ -367,6 +491,9 @@ const OPT_QA = [
   card('8. Why use a learning-rate schedule?', 'Big steps early cover ground; small steps late settle in the bottom. Warm-up protects random starting weights from wild early gradients. Warm-up then cosine decay, peak 3e-4, is a common default (step 10).'),
   card('9. Why scale features before gradient descent?', 'One learning rate serves all weights. Raw house sizes made dw about 90 times steeper than db: lr 1e-4 left MSE at 33.4, 2e-4 blew up. Scaled, lr 0.1 reached the best MSE (7.2) in 50 steps (step 11).'),
   card('10. How do you know training is working?', 'The training loss falls, then flattens; the validation loss falls too. Check gradients numerically on a small case (practice 3). If the loss is flat, raise the learning rate or check the data; if it jumps or turns NaN, lower it.'),
+  card('11. L1 or L2 regularisation?', 'L2 adds λ‖w‖² and shrinks every weight (weight decay); L1 adds λ‖w‖₁ and sets small weights to exactly 0, so it also selects features. With 2 real features of 8, L1 zeroed the other 6 while L2 only shrank them (step 12).'),
+  card('12. Why clip gradients, and why use warmup?', 'Clipping by norm caps the size of an update while keeping its direction ([30, −40] → [3, −4]), so one bad batch cannot wreck training. Warmup starts with a small learning rate while Adam’s estimates and the model are unsettled, then rises to the peak (step 13).'),
+  card('13. Why not use Newton’s method for neural networks?', 'It divides by the Hessian and reached the minimum of a quadratic in 1 step versus 24, but for n weights the Hessian has n² entries: billions of weights make it impossible to store or invert. Adam and other first-order methods approximate curvature per weight instead (step 13).'),
 ];
 
 const OPT_PRACTICE = [
@@ -375,7 +502,10 @@ const OPT_PRACTICE = [
   card('3. Check a gradient with numbers', 'Compare the formula 2(w − 3) at w = 1 with the numeric slope (L(w + h) − L(w − h)) / 2h, h = 1e-5. This is how frameworks test their gradients.'),
   card('4. Updates per epoch', '10,000 training rows. How many weight updates per epoch with batch size 32, 256 and 10,000 (full batch)?'),
   card('5. Fit a line by gradient descent', 'Make 200 points y = 2x + 1 + noise, x between −1 and 1. Find w and b with your own loop (lr 0.3, 300 steps) and compare with np.polyfit.'),
-  card('6. Say it out loud', 'Explain gradient descent to a friend as walking down a foggy hill: what is the slope, what is the step size, and what goes wrong with steps that are too big?', 'keep'),
+  card('6. Clip', 'Clip the gradient [6, 8] so its norm is at most 1.'),
+  card('7. One Newton step', 'Take one Newton step on the loss (w − 3)² from w = 0.'),
+  card('8. Warmup', 'Linear warmup over 100 steps to a peak learning rate of 1e−3. What is the rate at step 25?'),
+  card('9. Say it out loud', 'Explain gradient descent to a friend as walking down a foggy hill: what is the slope, what is the step size, and what goes wrong with steps that are too big?', 'keep'),
 ];
 
 // ---------------------------------------------------------------- data
@@ -919,8 +1049,76 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Regularisation',
+    title: 'Regularisation (L2 and L1), convexity and early stopping',
+    kind: 'Concept',
+    body: [
+      'With 40 examples and 8 features, only 2 of which matter, plain gradient descent gave small non-zero weights to the 6 useless ones. <strong>L2 regularisation</strong> adds λ‖w‖² to the loss, which adds 2λw to the gradient (<strong>weight decay</strong>): every weight shrank (3 → 1.59). <strong>L1</strong> adds λ‖w‖₁ and pushes small weights to exactly 0: 6 of 8 became 0, keeping only the 2 real features.',
+      'A <strong>convex</strong> loss has a second derivative (or Hessian) that is never negative, so any minimum is the minimum: x² has slope of slope 2 everywhere. x⁴ − 3x² has −6 at 0, a hump between two valleys, so where you start decides where you end (step 5).',
+      '<strong>Early stopping</strong> watches validation loss and stops when it has not improved for a set number of epochs (the patience): best at epoch 4 with 0.43, stopped at epoch 6, then the best weights are restored. It is regularisation by time.',
+    ],
+    example: { title: 'Which regulariser', steps: [
+      'Many small useful features: L2 / weight decay.',
+      'Few features matter, want them chosen: L1.',
+      'Neural networks: weight decay, dropout, early stopping.',
+      'Tune λ by validation, never on the test set.',
+    ] },
+    note: { title: 'In AI', text: 'AdamW applies weight decay directly to the weights instead of through Adam’s scaled gradient, which works better and is the default for transformers. L2 regularisation is the same as MAP with a normal prior on the weights (01 Probability & Statistics).' },
+    plain: [
+      { term: 'L2 / weight decay', means: 'A penalty on squared weights; shrinks all of them.', everyday: 'A tax on every large purchase.', ai: 'AdamW, Ridge.' },
+      { term: 'L1', means: 'A penalty on absolute weights; sets some to exactly 0.', everyday: 'Cancelling the subscriptions you barely use.', ai: 'Lasso, sparse models.' },
+      { term: 'convex', means: 'Bowl-shaped: one minimum, reachable from anywhere.', everyday: 'A salad bowl versus an egg box.', ai: 'Linear and logistic regression.' },
+    ],
+    lines: span(code, '# regularisation, convexity, early stopping', 'early stopping: best epoch'),
+    facts: [
+      { label: 'No penalty', value: '6 small wrong weights' },
+      { label: 'L2 0.5', value: 'all weights shrink' },
+      { label: 'L1 0.3', value: '6 of 8 exactly 0', hot: true },
+      { label: 'Early stop', value: 'best epoch 4' },
+    ],
+    view: () => row(
+      table({ title: 'weights for 8 features (2 real)', cols: ['w1', 'w2', 'zeros'], lead: (i) => ['true', 'no penalty', 'L2 0.5', 'L1 0.3'][i],
+        rows: [['3', '−2', '6'], ['2.95', '−2.03', '0'], ['1.59', '−1.17', '0'], ['2.75', '−1.83', '6']], rowTone: (i) => (i === 3 ? 'keep' : i === 2 ? 'hot' : '') }),
+      col(codeBox(PY_REG, 'python', 'regularisation.py'), output(OUT_REG, { title: 'Output', tone: (i) => (i === 2 ? 'keep' : i === 4 ? 'hot' : '') })),
+    ),
+  },
+  {
+    label: 'Clip, Newton, Lagrange',
+    title: 'Gradient clipping, warmup, Newton’s method and Lagrange multipliers',
+    kind: 'Concept',
+    body: [
+      '<strong>Gradient clipping</strong> by norm rescales a gradient that is too long but keeps its direction: [30, −40] has norm 50 and with a limit of 5 became [3, −4]. It stops one bad batch from throwing the weights far away. <strong>Warmup</strong> raises the learning rate from 0 to its peak over the first steps (here 100), then a cosine schedule lowers it to 0 (step 10).',
+      '<strong>Newton’s method</strong> divides the gradient by the curvature (the Hessian), so on a quadratic bowl it lands on the minimum [0.2, 0.4] in 1 step, where gradient descent with learning rate 0.3 took 24. For millions of weights the Hessian is far too big to build or invert, so deep learning uses first-order methods and approximations such as Adam.',
+      'To optimise with a constraint, <strong>Lagrange multipliers</strong> require the gradient of the goal to be a multiple λ of the gradient of the constraint. Maximising area xy with x + y = 10 gives x = y = 5, area 25 and λ = 5, which a grid search confirms. SVMs and many fairness and budget constraints are set up this way.',
+    ],
+    example: { title: 'Clipping [30, −40] to norm 5', steps: [
+      'Norm = √(30² + 40²) = 50.',
+      'Scale = 5 / 50 = 0.1.',
+      'Clipped = [3, −4], norm 5, same direction.',
+      'Small gradients (norm ≤ 5) are left alone.',
+    ] },
+    note: { title: 'In AI', text: 'Transformer training almost always uses warmup, a cosine or linear decay, and clipping at norm 1.0. If loss suddenly spikes to NaN, check the clipping and the learning rate first (06 PyTorch, step 8).' },
+    plain: [
+      { term: 'gradient clipping', means: 'Cap the length of the gradient before the update.', everyday: 'A speed limit on each step.', ai: 'clip_grad_norm_ at 1.0.' },
+      { term: 'Newton’s method', means: 'Step = gradient divided by curvature.', everyday: 'Knowing the bowl’s shape and jumping to the bottom.', ai: 'Too costly for big networks.' },
+      { term: 'Lagrange multiplier', means: 'A price on breaking a constraint.', everyday: 'Best garden shape for a fixed length of fence.', ai: 'SVMs, constrained training.' },
+    ],
+    lines: span(code, '# clipping, warmup, Newton, Lagrange', 'check on a grid'),
+    facts: [
+      { label: 'Clipped [30, −40]', value: '[3, −4]' },
+      { label: 'Warmup peak at', value: 'step 100' },
+      { label: 'Newton vs GD', value: '1 step vs 24', hot: true },
+      { label: 'Best area', value: '25 at x = y = 5' },
+    ],
+    view: () => row(
+      table({ title: 'warmup + cosine, peak 3e−4', cols: ['learning rate'], lead: (i) => 'step ' + [0, 50, 100, 550, 1000][i],
+        rows: [['0'], ['1.5e−4'], ['3.0e−4'], ['1.5e−4'], ['0']], rowTone: (i) => (i === 2 ? 'hot' : '') }),
+      col(codeBox(PY_TRICKS, 'python', 'clip_newton.py'), output(OUT_TRICKS, { title: 'Output', tone: (i) => (i === 2 ? 'hot' : i === 3 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about gradient descent',
+    title: 'Thirteen questions interviewers ask about gradient descent',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
@@ -933,11 +1131,11 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'Do not say the gradient points to the minimum. It points uphill, in the direction of steepest increase, and only right here. That is why we step against it, and in small steps.' },
-    view: () => row(col(...OPT_QA.slice(0, 5)), col(...OPT_QA.slice(5))),
+    view: () => row(col(...OPT_QA.slice(0, 7)), col(...OPT_QA.slice(7))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
       'Do each exercise before you look at the output. The answers were printed by running the solutions (the last part of the code panel); they run on their own.',
@@ -946,11 +1144,11 @@ export const lesson: Lesson = {
     example: { title: 'How to practise each one', steps: [
       'Write down what you expect before you run anything.',
       'Work it out by hand or write the code yourself.',
-      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Compare with the output lines for that exercise (they start P1 … P8).',
       'Change one thing (the learning rate, the start, the batch size) and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Add momentum to exercise 5 and count how many steps it needs to get within 0.01 of polyfit’s answer, with and without it. Then repeat exercise 5 with x drawn from 0 to 100 instead of −1 to 1 and find the largest learning rate that still works.' },
-    lines: span(code, '# practice: solutions', 'print("P5 gradient descent w"'),
+    lines: span(code, '# practice: solutions', 'print("P8"'),
     view: () => row(
       col(...OPT_PRACTICE),
       col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 2 ? 'keep' : i === 3 ? 'a' : i === 4 ? 'drop' : i === 9 ? 'keep' : '') })),
