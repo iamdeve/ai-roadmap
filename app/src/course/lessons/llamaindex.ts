@@ -11,7 +11,11 @@
 // stand in for the embedding model (hashed words) and the LLMs (they pick
 // a matching sentence or follow a script), so answers come from simple
 // rules, not a real model. The shop data is made up. Snippets share a
-// session.
+// session.//
+// Added in December 2026 after a gap check: a toolkit step (as_chat_engine,
+// ChatMemoryBuffer, chat modes) and practice 6 to 8. It ran after the other
+// snippets in the same session, with its own stand-in chat LLM.
+
 import { lineOf } from '../lines';
 import type { Lesson } from '../types';
 import { callout, code as codeBox, col, output, row, table, type Tone } from '../views';
@@ -281,14 +285,56 @@ print(f'P4 hit rate {hit:.2f}; MRR {mrr:.3f}')
 
 # P5. Scores 0.62, 0.41, 0.18, 0.05 with a similarity cutoff of 0.2
 scores = [0.62, 0.41, 0.18, 0.05]
-print(f'P5 kept {sum(s >= 0.2 for s in scores)} of {len(scores)}: {[s for s in scores if s >= 0.2]}')`;
+print(f'P5 kept {sum(s >= 0.2 for s in scores)} of {len(scores)}: {[s for s in scores if s >= 0.2]}')
+
+# P6. a chat memory of 1,500 tokens; each turn (question + answer) is about 180 tokens. How many past turns fit?
+print("P6", 1500 // 180, "turns")
+
+# P7. condense_plus_context makes 2 LLM calls per turn (rewrite + answer), context makes 1. LLM calls for a 6-turn chat in each
+print("P7 condense_plus_context %d, context %d" % (2 * 6 - 1, 6))   # the first turn has nothing to condense
+
+# P8. top_k = 2 chunks of 512 tokens, a 400-token system prompt, 1,500 tokens of memory and a 50-token question: input tokens per turn
+print("P8", 2 * 512 + 400 + 1500 + 50, "tokens")`;
 const LIX_OUT_PRACTICE = String.raw`P1 chunks with metadata 5; if metadata did not count 4
 P2 re-embed everything 4,000 calls; with a docstore that skips unchanged documents 200 calls
 P3 refine 6 calls; compact 2 calls
 P4 hit rate 0.80; MRR 0.567
-P5 kept 2 of 4: [0.62, 0.41]`;
+P5 kept 2 of 4: [0.62, 0.41]
+P6 8 turns
+P7 condense_plus_context 11, context 6
+P8 2974 tokens`;
 
 // ---------------------------------------------------------------- code panel
+// toolkit additions, December 2026 (see the header)
+const PY_CHAT = String.raw`from llama_index.core.memory import ChatMemoryBuffer
+class ChatStandIn(CustomLLM):                      # a stand-in LLM for chat: answers with the context sentence that best matches the latest user message
+    @property
+    def metadata(self): return LLMMetadata(context_window=4096, num_output=128, model_name='stand-in')
+    @llm_completion_callback()
+    def complete(self, prompt, formatted=False, **kw):
+        system, _, convo = prompt.partition('\nuser: ')
+        question = prompt.split('user: ')[-1].split('\n')[0]
+        qw = {w.strip('?.,').lower() for w in question.split()} - {'is', 'a', 'the', 'for', 'to', 'how', 'does', 'there', 'on'}
+        sents = [x.strip().rstrip('.') + '.' for x in system.replace('\n', ' ').split('. ') if len(x.split()) > 3 and 'context' not in x.lower()]
+        return CompletionResponse(text=max(sents, key=lambda x: len(qw & {w.strip('?.,').lower() for w in x.split()})))
+    @llm_completion_callback()
+    def stream_complete(self, prompt, formatted=False, **kw): yield self.complete(prompt)
+chat = index.as_chat_engine(chat_mode='context', llm=ChatStandIn(), memory=ChatMemoryBuffer.from_defaults(token_limit=1500), similarity_top_k=2)
+for q in ('How long does delivery to Sindh take?', 'Is there a fee for cash on delivery?'):
+    r = chat.chat(q)
+    print('Q:', q); print('A:', str(r)); print('   sources:', [n.node.metadata['file'] for n in r.source_nodes])
+print('history holds', len(chat.chat_history), 'messages:', [m.role.value for m in chat.chat_history])
+chat.reset()
+print('after reset:', len(chat.chat_history), 'messages')`;
+const OUT_CHAT = String.raw`Q: How long does delivery to Sindh take?
+A: Orders to Sindh, KPK and Balochistan take 4 to 6 days.
+   sources: ['delivery.txt', 'delivery.txt']
+Q: Is there a fee for cash on delivery?
+A: Cash on delivery has a 150 rupee fee.
+   sources: ['payment.txt', 'delivery.txt']
+history holds 4 messages: ['user', 'assistant', 'user', 'assistant']
+after reset: 0 messages`;
+
 const PARTS = [
   ['documents and nodes', PY_NODES],
   ['ingestion pipeline', PY_INGEST],
@@ -300,6 +346,7 @@ const PARTS = [
   ['agents and tools', PY_AGENT],
   ['evaluation', PY_EVAL],
   ['structured extraction', PY_EXTRACT],
+  ['a chat engine with memory', PY_CHAT],
   ['practice: solutions', LIX_PY_PRACTICE],
 ];
 const code = PARTS.map(([t, src], i) => `# ${i + 1}. ${t}\n${src}`).join('\n\n');
@@ -326,6 +373,8 @@ const LIX_QA = [
   card('8. How do agents work in LlamaIndex?', 'Wrap functions with FunctionTool (the signature and docstring become the description) and query engines with QueryEngineTool, then give them to an agent such as FunctionAgent (for models with tool calling) or ReActAgent (for any text model). In step 8 the agent called order_status, then the shop_policy tool, then answered. Agents are built on Workflows, so you can stream their events.'),
   card('9. How do you evaluate retrieval?', 'Make a set of questions with the node that should be found, then measure hit rate (was it in the top k?) and MRR (how high was it?). In step 9 the stand-in keyword embeddings scored 0.625 at top 1 and 0.750 at top 3, and missed questions that used different words, such as money back for refunds. LlamaIndex can also generate question sets from your nodes and judge answers for faithfulness and relevance.'),
   card('10. How do you get structured data out of an LLM with LlamaIndex?', 'Describe the shape with Pydantic and call llm.structured_predict(Model, prompt). It uses tool calling where the model supports it, or adds the schema to the prompt (534 characters in step 10) and parses the reply. A reply with quantity two kg was refused with int_parsing, so plan a retry or a fallback. The same idea extracts fields from invoices, CVs or orders.'),
+  card('11. Query engine or chat engine?', 'A query engine answers one question from retrieved chunks; a chat engine adds memory so follow-ups make sense. as_chat_engine with a ChatMemoryBuffer kept 4 messages after two turns, and reset() cleared them; keep one memory per user session (step 11).'),
+  card('12. Why do follow-up questions break chat RAG, and how do you fix it?', '“And the fee?” has too few words to retrieve the right chunk. condense_plus_context rewrites it into a standalone question with the chat history before retrieving, at the cost of one more LLM call per turn (step 11, practice 7).'),
 ];
 
 const LIX_PRACTICE_CARDS = [
@@ -334,6 +383,9 @@ const LIX_PRACTICE_CARDS = [
   card('P3. Response modes', 'A query retrieves 6 nodes, and 3 nodes fit in one prompt. How many LLM calls does refine make, and compact?'),
   card('P4. Hit rate and MRR', 'With the top 3 retrieved, the right node’s rank for 5 questions was 1, 3, not found, 2 and 1. What are the hit rate and MRR?'),
   card('P5. Cutoff', 'Retrieval scores are 0.62, 0.41, 0.18 and 0.05, and the similarity cutoff is 0.2. Which nodes are kept?'),
+  card('P6. Memory size', 'A chat memory of 1,500 tokens, and each turn (question and answer) is about 180 tokens. How many past turns fit?'),
+  card('P7. LLM calls', 'condense_plus_context makes 2 LLM calls a turn (rewrite, answer), except the first turn; context makes 1. How many calls for a 6-turn chat in each mode?'),
+  card('P8. Tokens per turn', 'Top 2 chunks of 512 tokens, a 400-token system prompt, 1,500 tokens of memory and a 50-token question. How many input tokens per turn?'),
   card('Say it out loud', 'In one minute: “We have 5,000 policy PDFs and want a WhatsApp bot that answers from them. How would you build it with LlamaIndex?”', 'keep'),
 ];
 
@@ -688,8 +740,42 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Chat engine',
+    title: 'A chat engine: retrieval with memory across turns',
+    kind: 'Toolkit',
+    body: [
+      'A query engine answers one question; a <strong>chat engine</strong> keeps the conversation. <code>index.as_chat_engine(chat_mode="context", memory=ChatMemoryBuffer…)</code> retrieves for each new message, puts the chunks in the system prompt, and sends the chat history along: delivery to Sindh came from delivery.txt, and the cash-on-delivery fee (150 rupees) from payment.txt.',
+      'The memory held 4 messages after two turns, user and assistant alternating, capped by <code>token_limit</code>; <code>reset()</code> clears it for a new conversation. In a web app, keep one engine or memory per user session.',
+      'The chat modes differ in how they treat follow-ups. <code>context</code> retrieves with the latest message only, so “and to Punjab?” may find nothing useful; <code>condense_plus_context</code> first asks the LLM to rewrite the follow-up into a standalone question, at the cost of an extra call per turn (practice 7). The LLM here is a stand-in that picks the best-matching context sentence.',
+    ],
+    example: { title: 'Pick the chat mode', steps: [
+      'Single questions: a query engine.',
+      'Chat where each message stands alone: context.',
+      'Chat with follow-ups (“and the fee?”): condense_plus_context.',
+      'Chat that also uses tools: an agent (step 8).',
+    ] },
+    note: { title: 'Watch out', text: 'Memory costs tokens on every turn (practice 8). Cap it with token_limit, reset it between users, and never share one engine’s memory across sessions, or one customer’s questions leak into another’s answers.' },
+    plain: [
+      { term: 'chat engine', means: 'A query engine that keeps conversation history.', everyday: 'A help desk that remembers what you already said.', ai: 'Chat over your documents.' },
+      { term: 'ChatMemoryBuffer', means: 'Stores recent messages up to a token limit.', everyday: 'A notepad that drops the oldest page.', ai: 'token_limit 1,500.' },
+      { term: 'condense question', means: 'Rewrite a follow-up into a standalone question.', everyday: '“And Punjab?” becomes “How long is delivery to Punjab?”', ai: 'Better retrieval.' },
+    ],
+    lines: part(11),
+    facts: [
+      { label: 'Turn 1 source', value: 'delivery.txt' },
+      { label: 'Turn 2 source', value: 'payment.txt', hot: true },
+      { label: 'Memory after 2 turns', value: '4 messages' },
+      { label: 'After reset()', value: '0 messages' },
+    ],
+    view: () => row(
+      table({ title: 'chat modes', cols: ['retrieves with', 'LLM calls a turn'], lead: (i) => ['context', 'condense_plus_context', 'condense_question'][i],
+        rows: [['latest message', '1'], ['rewritten question', '2'], ['rewritten question', '2']], rowTone: (i) => (i === 1 ? 'keep' : '') }),
+      col(codeBox(PY_CHAT, 'python', 'chat_engine.py'), output(OUT_CHAT, { title: 'Output', tone: (i) => (i === 4 ? 'hot' : i === 6 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about LlamaIndex',
+    title: 'Twelve questions interviewers ask about LlamaIndex',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
@@ -702,24 +788,24 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'For an applied role, describe one RAG app you would build with it: the readers, splitter and metadata, the ingestion pipeline and vector store, top k, filters and cutoff, the response mode and citations, the workflow or agent around it, and the question set you would measure with.' },
-    view: () => row(col(...LIX_QA.slice(0, 5)), col(...LIX_QA.slice(5))),
+    view: () => row(col(...LIX_QA.slice(0, 6)), col(...LIX_QA.slice(6))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
-      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (part 11 of the code panel), which need no imports.',
-      'Exercise 1 is chunk size; 2 is ingestion; 3 is response modes; 4 is hit rate and MRR; 5 is cutoffs.',
+      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (part 12 of the code panel), which need no imports.',
+      'Exercise 1 is chunk size; 2 is ingestion; 3 is response modes; 4 is hit rate and MRR; 5 is cutoffs; 6 is memory size; 7 is LLM calls; 8 is tokens per turn.',
     ],
     example: { title: 'How to practise each one', steps: [
       'Predict the output before you run your code.',
       'Write the code without looking at the solution.',
-      'Compare with the P1 to P5 lines.',
+      'Compare with the P1 to P8 lines.',
       'Change one number or row and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Build a policy assistant for a shop you know: load its policy files with SimpleDirectoryReader, ingest them with a pipeline into MongoDB Atlas Vector Search or Qdrant, answer with citations and a similarity cutoff, hand unanswerable questions to a person in a Workflow, extract orders from messages with structured_predict, and track hit rate on 30 real customer questions.' },
-    lines: part(11),
+    lines: part(12),
     view: () => row(
       col(...LIX_PRACTICE_CARDS),
       col(
