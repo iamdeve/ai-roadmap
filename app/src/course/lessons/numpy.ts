@@ -1,14 +1,17 @@
 // 03 · NumPy: array vs list, dtype, shape and reshape, axis, indexing and
 // slicing, views and copies, boolean masks, matrix product, stacking and
 // sorting, broadcasting, vectorization, random with a seed, floats and NaN,
-// two AI finishes (embedding similarity, softmax over a batch), then ten
-// interview questions and five practice exercises.
+// two AI finishes (embedding similarity, softmax over a batch), a toolkit of
+// everyday functions (making and saving arrays, reshape tools, stats and
+// counting, linear algebra), then fourteen interview questions and eight
+// practice exercises.
 //
 // Drawn as flat 2D diagrams: an array is a row of boxes with its indexes, a
 // 2D array is a grid with row and column numbers, broadcasting is drawn cell
 // by cell. Every output below was printed by NumPy 1.25.2 on Python 3.11
 // (run, not typed); the views, sorting, floats and practice parts ran on
 // NumPy 2.5 with Python 3.13. The timing step is one run on an Intel Core i7 Mac.
+// The four toolkit steps and practice 6 to 8 ran on NumPy 2.5.5 with Python 3.13.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
@@ -39,12 +42,26 @@ print("P4", top, s[top])
 # P5: moving average over 3 days, no loop
 v = np.array([10, 20, 30, 40, 50])
 c = np.cumsum(np.insert(v, 0, 0))
-print("P5", (c[3:] - c[:-3]) / 3, np.convolve(v, np.ones(3) / 3, mode="valid"))`;
+print("P5", (c[3:] - c[:-3]) / 3, np.convolve(v, np.ones(3) / 3, mode="valid"))
+# P6: p50, p95 and p99 of request latencies (ms)
+lat = np.array([120, 95, 101, 3000, 110, 99, 130, 105, 98, 140])
+print("P6", np.percentile(lat, [50, 95, 99]).round(1))
+
+# P7: solve 2x + y = 5 and x + 3y = 10
+print("P7", np.linalg.solve(np.array([[2.0, 1.0], [1.0, 3.0]]), np.array([5.0, 10.0])))
+
+# P8: label scores as low (< 0.3), mid (< 0.7) or high, then count each
+s = np.array([0.1, 0.5, 0.9, 0.65, 0.2, 0.95])
+lab = np.select([s < 0.3, s < 0.7], ["low", "mid"], default="high")
+print("P8", lab, np.unique(lab, return_counts=True)[1])`;
 const OUT_PRACTICE = `P1 [0. 0.] [1. 1.]
 P2 [[0, 0, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1]] [2 0 1 2]
 P3 (3, 2) [[0.0, 10.0], [5.0, 5.0], [10.0, 0.0]] [0 0 1]
 P4 [1 3 5] [0.95 0.88 0.67]
-P5 [20. 30. 40.] [20. 30. 40.]`;
+P5 [20. 30. 40.] [20. 30. 40.]
+P6 [ 107.5 1713.  2742.6]
+P7 [1. 3.]
+P8 ['low' 'mid' 'high' 'mid' 'low' 'high'] [2 2 2]`;
 
 // ---------------------------------------------------------------- code panel
 const code = `import numpy as np
@@ -129,6 +146,78 @@ logits = np.array([[2.0, 1.0, 0.1],
                    [0.5, 0.5, 3.0]])
 z = logits - logits.max(axis=1, keepdims=True)
 p = np.exp(z) / np.exp(z).sum(axis=1, keepdims=True)
+
+# make arrays, save and load
+import os
+z = np.zeros((2, 3))              # float64 zeros
+o = np.ones(3, dtype=np.int32)
+f = np.full((2, 2), -1.0)
+print(z.shape, o, f.tolist())
+print(np.zeros_like(f).tolist(), np.eye(3, dtype=int).diagonal())
+print(np.arange(0, 1, 0.25))      # step size: end is left out
+print(np.linspace(0, 1, 5))       # count: end is included
+print(len(np.arange(0, 1, 0.1)), len(np.arange(0, 1.1, 0.1)))   # float steps: count the results
+E = np.random.default_rng(0).normal(size=(1000, 384)).astype(np.float32)
+np.save("emb.npy", E)
+np.savez_compressed("data.npz", X=E, ids=np.arange(1000))
+back = np.load("emb.npy"); d = np.load("data.npz")
+print(back.shape, back.dtype, np.array_equal(back, E), d.files)
+print(os.path.getsize("emb.npy") // 1024, "KB npy")
+
+# reshape tools: new axes, stack, split
+v = np.array([1, 2, 3])
+print(v[:, np.newaxis].shape, v[np.newaxis, :].shape, np.expand_dims(v, 0).shape)
+batch = np.zeros((1, 28, 28, 1))
+print(np.squeeze(batch).shape, batch.squeeze(axis=0).shape)
+img = np.arange(24).reshape(2, 3, 4)          # (channels, height, width)
+print(img.transpose(1, 2, 0).shape, np.moveaxis(img, 0, -1).shape)
+M = np.array([[1, 2], [3, 4]])
+r = M.ravel(); r[0] = 99; print(M[0, 0])      # ravel: a view when it can
+f = M.flatten(); f[0] = -1; print(M[0, 0])    # flatten: always a copy
+a, b = np.array([1, 2]), np.array([3, 4])
+print(np.vstack([a, b]).shape, np.hstack([a, b]), np.column_stack([a, b]).tolist())
+print([p.tolist() for p in np.array_split(np.arange(7), 3)])
+print(np.tile([0, 1], 3), np.repeat([0, 1], 3))
+print(np.pad([5, 6, 7], (2, 0), constant_values=0))    # left-pad a token sequence
+
+# stats and counting
+lat = np.array([120, 95, 101, 3000, 110, 99, 130, 105])   # request latencies in ms
+print(lat.mean(), np.median(lat), np.percentile(lat, [50, 95, 99]))
+sales = np.array([10, 12, 9, 15])
+print(np.cumsum(sales), np.diff(sales))
+probs = np.array([0.2, 0.9, 0.55, 0.7])
+print((probs > 0.5).any(), (probs > 0.1).all(), np.count_nonzero(probs > 0.5))
+print(np.logical_and(probs > 0.5, probs < 0.8))
+age = np.array([15, 34, 67, 22, 45])
+group = np.select([age < 18, age < 60], ['child', 'adult'], default='senior')
+print(group)
+print(np.digitize(age, [18, 30, 60]), np.bincount(np.digitize(age, [18, 30, 60])))
+counts, edges = np.histogram(lat, bins=[0, 100, 200, 5000])
+print(counts, edges)
+h = np.array([150, 160, 170, 180]); w = np.array([50, 58, 69, 80])
+print(np.corrcoef(h, w)[0, 1].round(3), np.cov(h, w)[0, 1].round(1))
+
+# linear algebra
+a, b = np.array([1, 2, 3]), np.array([4, 5, 6])
+print(np.dot(a, b), a @ b, np.outer(a, b).shape)
+A = np.array([[3.0, 1.0], [1.0, 2.0]]); y = np.array([9.0, 8.0])
+x = np.linalg.solve(A, y)                     # solves A x = y, better than inv(A) @ y
+print(x, np.allclose(A @ x, y), np.linalg.inv(A).round(2).tolist(), round(np.linalg.det(A), 2))
+vals, vecs = np.linalg.eigh(A)                # eigh: for symmetric matrices, real results
+print(vals.round(3))
+g = np.random.default_rng(1)
+X = g.normal(size=(100, 2)) @ g.normal(size=(2, 5)) + 0.05 * g.normal(size=(100, 5))   # 2 real patterns + noise
+U, s, Vt = np.linalg.svd(X, full_matrices=False)
+print(U.shape, s.round(1), Vt.shape)
+X2 = (U[:, :2] * s[:2]) @ Vt[:2]               # best rank-2 copy of X
+print(round(np.linalg.norm(X - X2) / np.linalg.norm(X), 3))
+Q = np.random.default_rng(2).normal(size=(8, 4, 16))   # (batch, tokens, dim)
+K = np.random.default_rng(3).normal(size=(8, 4, 16))
+scores = np.einsum('btd,bsd->bts', Q, K)                # every token pair, per batch item
+print(scores.shape, np.allclose(scores, Q @ K.transpose(0, 2, 1)))
+Xd = np.column_stack([np.ones(5), np.arange(5)]); yd = 2 + 3 * np.arange(5)
+coef, *_ = np.linalg.lstsq(Xd, yd, rcond=None)
+print(coef.round(3))
 
 # practice: solutions (each runs on its own)
 ${PY_PRACTICE}`;
@@ -379,6 +468,103 @@ const OUT_SOFT = `[[ 0.  -1.  -1.9]
 [0 2]`;
 
 // ---------------------------------------------------------------- interview and practice
+// toolkit steps added Dec 2026 (NumPy 2.5.5, Python 3.13)
+const PY_MAKE = String.raw`import os
+z = np.zeros((2, 3))              # float64 zeros
+o = np.ones(3, dtype=np.int32)
+f = np.full((2, 2), -1.0)
+print(z.shape, o, f.tolist())
+print(np.zeros_like(f).tolist(), np.eye(3, dtype=int).diagonal())
+print(np.arange(0, 1, 0.25))      # step size: end is left out
+print(np.linspace(0, 1, 5))       # count: end is included
+print(len(np.arange(0, 1, 0.1)), len(np.arange(0, 1.1, 0.1)))   # float steps: count the results
+E = np.random.default_rng(0).normal(size=(1000, 384)).astype(np.float32)
+np.save("emb.npy", E)
+np.savez_compressed("data.npz", X=E, ids=np.arange(1000))
+back = np.load("emb.npy"); d = np.load("data.npz")
+print(back.shape, back.dtype, np.array_equal(back, E), d.files)
+print(os.path.getsize("emb.npy") // 1024, "KB npy")`;
+const OUT_MAKE = String.raw`(2, 3) [1 1 1] [[-1.0, -1.0], [-1.0, -1.0]]
+[[0.0, 0.0], [0.0, 0.0]] [1 1 1]
+[0.   0.25 0.5  0.75]
+[0.   0.25 0.5  0.75 1.  ]
+10 11
+(1000, 384) float32 True ['X', 'ids']
+1500 KB npy`;
+const PY_RESHAPE = String.raw`v = np.array([1, 2, 3])
+print(v[:, np.newaxis].shape, v[np.newaxis, :].shape, np.expand_dims(v, 0).shape)
+batch = np.zeros((1, 28, 28, 1))
+print(np.squeeze(batch).shape, batch.squeeze(axis=0).shape)
+img = np.arange(24).reshape(2, 3, 4)          # (channels, height, width)
+print(img.transpose(1, 2, 0).shape, np.moveaxis(img, 0, -1).shape)
+M = np.array([[1, 2], [3, 4]])
+r = M.ravel(); r[0] = 99; print(M[0, 0])      # ravel: a view when it can
+f = M.flatten(); f[0] = -1; print(M[0, 0])    # flatten: always a copy
+a, b = np.array([1, 2]), np.array([3, 4])
+print(np.vstack([a, b]).shape, np.hstack([a, b]), np.column_stack([a, b]).tolist())
+print([p.tolist() for p in np.array_split(np.arange(7), 3)])
+print(np.tile([0, 1], 3), np.repeat([0, 1], 3))
+print(np.pad([5, 6, 7], (2, 0), constant_values=0))    # left-pad a token sequence`;
+const OUT_RESHAPE = String.raw`(3, 1) (1, 3) (1, 3)
+(28, 28) (28, 28, 1)
+(3, 4, 2) (3, 4, 2)
+99
+99
+(2, 2) [1 2 3 4] [[1, 3], [2, 4]]
+[[0, 1, 2], [3, 4], [5, 6]]
+[0 1 0 1 0 1] [0 0 0 1 1 1]
+[0 0 5 6 7]`;
+const PY_STATS = String.raw`lat = np.array([120, 95, 101, 3000, 110, 99, 130, 105])   # request latencies in ms
+print(lat.mean(), np.median(lat), np.percentile(lat, [50, 95, 99]))
+sales = np.array([10, 12, 9, 15])
+print(np.cumsum(sales), np.diff(sales))
+probs = np.array([0.2, 0.9, 0.55, 0.7])
+print((probs > 0.5).any(), (probs > 0.1).all(), np.count_nonzero(probs > 0.5))
+print(np.logical_and(probs > 0.5, probs < 0.8))
+age = np.array([15, 34, 67, 22, 45])
+group = np.select([age < 18, age < 60], ['child', 'adult'], default='senior')
+print(group)
+print(np.digitize(age, [18, 30, 60]), np.bincount(np.digitize(age, [18, 30, 60])))
+counts, edges = np.histogram(lat, bins=[0, 100, 200, 5000])
+print(counts, edges)
+h = np.array([150, 160, 170, 180]); w = np.array([50, 58, 69, 80])
+print(np.corrcoef(h, w)[0, 1].round(3), np.cov(h, w)[0, 1].round(1))`;
+const OUT_STATS = String.raw`470.0 107.5 [ 107.5 1995.5 2799.1]
+[10 22 31 46] [ 2 -3  6]
+True True 3
+[False False  True  True]
+['child' 'adult' 'senior' 'adult' 'adult']
+[0 2 3 1 2] [1 1 2 1]
+[2 5 1] [   0  100  200 5000]
+0.997 168.3`;
+const PY_LINALG = String.raw`a, b = np.array([1, 2, 3]), np.array([4, 5, 6])
+print(np.dot(a, b), a @ b, np.outer(a, b).shape)
+A = np.array([[3.0, 1.0], [1.0, 2.0]]); y = np.array([9.0, 8.0])
+x = np.linalg.solve(A, y)                     # solves A x = y, better than inv(A) @ y
+print(x, np.allclose(A @ x, y), np.linalg.inv(A).round(2).tolist(), round(np.linalg.det(A), 2))
+vals, vecs = np.linalg.eigh(A)                # eigh: for symmetric matrices, real results
+print(vals.round(3))
+g = np.random.default_rng(1)
+X = g.normal(size=(100, 2)) @ g.normal(size=(2, 5)) + 0.05 * g.normal(size=(100, 5))   # 2 real patterns + noise
+U, s, Vt = np.linalg.svd(X, full_matrices=False)
+print(U.shape, s.round(1), Vt.shape)
+X2 = (U[:, :2] * s[:2]) @ Vt[:2]               # best rank-2 copy of X
+print(round(np.linalg.norm(X - X2) / np.linalg.norm(X), 3))
+Q = np.random.default_rng(2).normal(size=(8, 4, 16))   # (batch, tokens, dim)
+K = np.random.default_rng(3).normal(size=(8, 4, 16))
+scores = np.einsum('btd,bsd->bts', Q, K)                # every token pair, per batch item
+print(scores.shape, np.allclose(scores, Q @ K.transpose(0, 2, 1)))
+Xd = np.column_stack([np.ones(5), np.arange(5)]); yd = 2 + 3 * np.arange(5)
+coef, *_ = np.linalg.lstsq(Xd, yd, rcond=None)
+print(coef.round(3))`;
+const OUT_LINALG = String.raw`32 32 (3, 3)
+[2. 3.] True [[0.4, -0.2], [-0.2, 0.6]] 5.0
+[1.382 3.618]
+(100, 5) [35.  14.2  0.6  0.5  0.5] (5, 5)
+0.023
+(8, 4, 4) True
+[2. 3.]`;
+
 const card = (head: string, html: string, tone: Tone = '') =>
   `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
 
@@ -393,6 +579,10 @@ const NP_QA = [
   card('8. Why subtract the max in softmax?', 'exp of a large logit overflows to inf, and inf / inf is NaN. Subtracting each row’s max makes the largest exponent exp(0) = 1 and leaves the probabilities unchanged (steps 12 and 14).'),
   card('9. How do you handle NaN, and why does 0.1 + 0.2 != 0.3?', 'Decimals are stored approximately, so compare with np.isclose. NaN spreads through sums and means and is not equal to itself: find it with np.isnan and use np.nanmean or fill it before training (step 12).'),
   card('10. How would you compute every pairwise distance without a loop?', 'Add a size-1 axis to each side so they broadcast: P[:, None, :] − C[None, :, :] has shape (3, 2, 2); square, sum over the last axis and take the root → a (3, 2) distance table. This is the inner loop of k-means and nearest-neighbour search (practice 3).'),
+  card('11. arange or linspace?', 'arange(start, stop, step) counts by a step and leaves out the end; linspace(start, stop, n) gives exactly n points including the end. With float steps arange can give one more value than you expect, arange(0, 1.1, 0.1) gave 11, so use linspace for a fixed count (step 15).'),
+  card('12. What do newaxis, squeeze and transpose do?', 'newaxis adds a size-1 axis, (3,) → (3, 1); squeeze removes size-1 axes, (1, 28, 28, 1) → (28, 28); transpose reorders axes, channels-first (3, 224, 224) → channels-last with transpose(1, 2, 0). ravel returns a view when it can, flatten always copies (step 16).'),
+  card('13. Mean or median for latency?', 'Median and percentiles. One 3,000 ms request pushed the mean to 470 ms while the median stayed 107.5 and p95 was 1995.5. Report p50, p95 and p99 for skewed data (step 17).'),
+  card('14. Why use np.linalg.solve instead of the inverse?', 'solve finds x in A x = y directly, with fewer operations and less rounding error; building inv(A) first is slower and less stable, and fails sooner for near-singular matrices. For least squares on non-square data use lstsq (step 18).'),
 ];
 
 const NP_PRACTICE_CARDS = [
@@ -401,7 +591,10 @@ const NP_PRACTICE_CARDS = [
   card('3. Pairwise distances', 'Points [[0, 0], [3, 4], [6, 8]] and centres [[0, 0], [6, 8]]. Use broadcasting to get every point-to-centre distance, then each point’s nearest centre.'),
   card('4. Top 3', 'From scores [0.2, 0.95, 0.4, 0.88, 0.1, 0.67], find the positions of the top 3, best first, and their scores.'),
   card('5. Moving average', 'Average [10, 20, 30, 40, 50] over every window of 3 days without a Python loop, once with np.cumsum and once with np.convolve.'),
-  card('6. Say it out loud', 'Explain to a junior developer, with shapes, why (3, 1) + (3,) works but (3, 4) + (3,) fails, and how you would fix the second one.', 'keep'),
+  card('6. Latency percentiles', 'Latencies [120, 95, 101, 3000, 110, 99, 130, 105, 98, 140] ms. Find p50, p95 and p99 with one call.'),
+  card('7. Solve a system', 'Solve 2x + y = 5 and x + 3y = 10 with np.linalg.solve.'),
+  card('8. Score buckets', 'Label the scores [0.1, 0.5, 0.9, 0.65, 0.2, 0.95] as low (under 0.3), mid (under 0.7) or high with np.select, then count each label.'),
+  card('9. Say it out loud', 'Explain to a junior developer, with shapes, why (3, 1) + (3,) works but (3, 4) + (3,) fails, and how you would fix the second one.', 'keep'),
 ];
 
 // ---------------------------------------------------------------- data
@@ -1039,8 +1232,147 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Make & save',
+    title: 'Making arrays, and saving them to disk',
+    kind: 'Toolkit',
+    body: [
+      'Most arrays are not typed by hand. <code>np.zeros</code>, <code>np.ones</code> and <code>np.full</code> make an array of a given shape filled with one value; <code>np.zeros_like(a)</code> copies the shape and dtype of another array; <code>np.eye(n)</code> is the identity matrix.',
+      '<code>np.arange(start, stop, step)</code> counts by a <strong>step</strong> and leaves out the end; <code>np.linspace(start, stop, n)</code> gives <strong>n points</strong> and includes the end. With float steps arange can surprise you: arange(0, 1.1, 0.1) gave 11 values, so use linspace when you need an exact count.',
+      '<code>np.save</code> writes one array to a .npy file and <code>np.load</code> reads it back with its shape and dtype; <code>np.savez_compressed</code> stores several named arrays in one .npz. 1,000 embeddings of 384 float32 numbers took 1,500 KB as .npy.',
+    ],
+    example: { title: 'Pick the maker', steps: [
+      'A weight matrix to fill later: np.zeros((784, 128)).',
+      'A mask the same shape as X: np.ones_like(X, dtype=bool).',
+      '50 learning rates from 0.001 to 0.1 on a log scale: np.logspace(-3, -1, 50).',
+      'Cache embeddings between runs: np.save("emb.npy", E), then np.load.',
+    ] },
+    note: { title: 'In AI', text: 'Embeddings, image batches and features are cached as .npy or .npz so a notebook restart does not mean recomputing them. For huge arrays, np.load(path, mmap_mode="r") reads only the parts you touch.' },
+    plain: [
+      { term: 'arange vs linspace', means: 'arange counts by a step and stops before the end; linspace gives a fixed number of points including the end.', everyday: 'Walking in 25 cm steps vs placing 5 posts evenly on a fence.', ai: 'linspace for plot axes and sweeps; arange for indexes.' },
+      { term: 'zeros_like', means: 'A new array with the same shape and dtype as another, filled with zeros.', everyday: 'A blank form copied from a filled one.', ai: 'Gradient buffers the shape of the weights.' },
+      { term: '.npy / .npz', means: 'NumPy’s own file formats: one array, or several named arrays in a zip.', everyday: 'Saving a spreadsheet in its own format, not as a printout.', ai: 'Caching features and embeddings between runs.' },
+    ],
+    lines: span(code, '# make arrays, save and load', 'getsize("emb.npy")'),
+    facts: [
+      { label: 'arange(0, 1, 0.25)', value: '4 values', hint: 'end left out' },
+      { label: 'linspace(0, 1, 5)', value: '5 values', hint: 'end included', hot: true },
+      { label: 'arange(0, 1.1, 0.1)', value: '11 values' },
+      { label: '1,000 × 384 float32', value: '1,500 KB .npy' },
+    ],
+    view: () => row(
+      table({ title: 'which maker', cols: ['call', 'gives'], wave: true,
+        rows: [['np.zeros((2, 3))', '2 × 3 of 0.0'], ['np.full((2, 2), -1.0)', 'all −1.0'], ['np.eye(3)', 'identity'], ['np.arange(0, 1, 0.25)', '0 … 0.75'], ['np.linspace(0, 1, 5)', '0 … 1.0'], ['np.save / np.load', '.npy file']],
+        rowTone: (i) => (i === 4 ? 'keep' : '') }),
+      col(codeBox(PY_MAKE, 'python', 'make_save.py'), output(OUT_MAKE, { title: 'Output', tone: (i) => (i === 4 ? 'hot' : i === 5 ? 'keep' : '') })),
+    ),
+  },
+  {
+    label: 'Reshape tools',
+    title: 'New axes, transpose, stack, split, tile and pad',
+    kind: 'Toolkit',
+    body: [
+      '<code>v[:, np.newaxis]</code> (or <code>np.expand_dims</code>) adds a size-1 axis, turning shape (3,) into (3, 1); <code>squeeze</code> removes size-1 axes, so a batch of one image (1, 28, 28, 1) becomes (28, 28). <code>transpose(1, 2, 0)</code> or <code>np.moveaxis</code> reorders axes, for example channels-first to channels-last.',
+      '<code>ravel</code> flattens and returns a <strong>view</strong> when it can, so editing it changed the original to 99; <code>flatten</code> always returns a <strong>copy</strong>. <code>vstack</code> stacks rows, <code>hstack</code> joins end to end, <code>column_stack</code> makes columns, and <code>array_split</code> cuts into nearly equal parts (7 items → 3, 2, 2).',
+      '<code>np.tile</code> repeats the whole array ([0 1 0 1 0 1]); <code>np.repeat</code> repeats each item ([0 0 0 1 1 1]). <code>np.pad</code> adds values at the edges, such as padding a token sequence to a fixed length.',
+    ],
+    example: { title: 'Shapes you will meet', steps: [
+      'Model wants (batch, features) but you have one example (4,): x[np.newaxis, :] → (1, 4).',
+      'A prediction comes back as (1, 10): preds.squeeze() → (10,).',
+      'PyTorch image (3, 224, 224) to Matplotlib (224, 224, 3): img.transpose(1, 2, 0).',
+      'Split 10,000 rows into 4 batches: np.array_split(X, 4).',
+    ] },
+    note: { title: 'Watch out', text: 'np.squeeze() with no axis removes every size-1 axis, so a batch that happens to have 1 item loses its batch axis too. Name the axis, squeeze(axis=0), when the shape matters.' },
+    plain: [
+      { term: 'np.newaxis', means: 'Adds an axis of size 1 at that position.', everyday: 'Putting one paper in a folder so it can join a filing box.', ai: 'Turns one example into a batch of one.' },
+      { term: 'squeeze', means: 'Removes axes of size 1.', everyday: 'Taking a single letter out of its envelope.', ai: '(1, 10) predictions → (10,).' },
+      { term: 'tile vs repeat', means: 'tile repeats the whole array; repeat repeats each item in place.', everyday: 'Copying a pattern vs doubling each stitch.', ai: 'Repeating labels or positions to match a batch.' },
+    ],
+    lines: span(code, '# reshape tools: new axes, stack, split', 'np.pad('),
+    facts: [
+      { label: '(3,) + newaxis', value: '(3, 1)' },
+      { label: 'squeeze (1, 28, 28, 1)', value: '(28, 28)' },
+      { label: 'ravel', value: 'view when it can', hot: true },
+      { label: 'flatten', value: 'always a copy' },
+    ],
+    view: () => row(
+      table({ title: 'shape changes', cols: ['before', 'call', 'after'], wave: true,
+        rows: [['(3,)', 'v[:, np.newaxis]', '(3, 1)'], ['(1, 28, 28, 1)', 'squeeze()', '(28, 28)'], ['(2, 3, 4)', 'transpose(1, 2, 0)', '(3, 4, 2)'], ['two (2,)', 'vstack', '(2, 2)'], ['(7,)', 'array_split(·, 3)', '3, 2, 2']],
+        rowTone: (i) => (i === 1 ? 'hot' : '') }),
+      col(codeBox(PY_RESHAPE, 'python', 'reshape_tools.py'), output(OUT_RESHAPE, { title: 'Output', tone: (i) => (i === 3 ? 'hot' : i === 4 ? 'keep' : '') })),
+    ),
+  },
+  {
+    label: 'Stats & counting',
+    title: 'Median, percentiles, running totals, conditions and counts',
+    kind: 'Toolkit',
+    body: [
+      'One slow request at 3,000 ms pulled the <strong>mean</strong> latency up to 470 ms, while the <strong>median</strong> stayed at 107.5. <code>np.percentile(lat, [50, 95, 99])</code> gives the p50, p95 and p99 that monitoring dashboards and latency targets use.',
+      '<code>np.cumsum</code> gives running totals and <code>np.diff</code> the change from one item to the next. <code>.any()</code>, <code>.all()</code> and <code>np.count_nonzero</code> answer “is any, are all, how many” for a mask; <code>np.logical_and</code> combines masks (the same as &amp;).',
+      '<code>np.select</code> applies several conditions in order with a default, like a chain of if / elif / else on a whole array. <code>np.digitize</code> turns numbers into bin numbers, <code>np.bincount</code> counts them, <code>np.histogram</code> counts values per bin, and <code>np.corrcoef</code> gives the correlation (0.997 for heights and weights here).',
+    ],
+    example: { title: 'Latencies [120, 95, 101, 3000, 110, 99, 130, 105]', steps: [
+      'Mean 470.0: one outlier dominates.',
+      'Median 107.5: half the requests are faster.',
+      'p95 1995.5 and p99 2799.1: the slow tail that users notice.',
+      'Report p50 and p95, not the mean, for skewed data.',
+    ] },
+    note: { title: 'In AI', text: 'Percentiles describe latency and token counts, cumsum builds cumulative explained variance in PCA, np.select builds labelled buckets for features, and corrcoef is a quick check for features that carry the same information.' },
+    plain: [
+      { term: 'median', means: 'The middle value once sorted.', everyday: 'The typical house price, not pulled up by one mansion.', ai: 'Robust summary when there are outliers.' },
+      { term: 'percentile (p95)', means: 'The value below which 95 percent of the data falls.', everyday: '95 percent of buses arrive within this many minutes.', ai: 'Latency targets for model APIs.' },
+      { term: 'np.select', means: 'Pick a value per entry from a list of conditions, first match wins.', everyday: 'Sorting parcels by weight band.', ai: 'Turning scores into low, mid and high labels.' },
+      { term: 'correlation', means: 'How closely two variables move together, from −1 to 1.', everyday: 'Taller people tend to weigh more.', ai: 'Spotting duplicate or leaking features.' },
+    ],
+    lines: span(code, '# stats and counting', 'np.corrcoef(h, w)'),
+    facts: [
+      { label: 'Mean', value: '470.0 ms' },
+      { label: 'Median', value: '107.5 ms', hot: true },
+      { label: 'p95', value: '1995.5 ms' },
+      { label: 'corr(height, weight)', value: '0.997' },
+    ],
+    view: () => row(
+      table({ title: 'one outlier, three summaries', cols: ['value (ms)'], wave: true, lead: (i) => ['mean', 'median (p50)', 'p95', 'p99'][i],
+        rows: [['470.0'], ['107.5'], ['1995.5'], ['2799.1']], rowTone: (i) => (i === 0 ? 'drop' : i === 1 ? 'keep' : '') }),
+      col(codeBox(PY_STATS, 'python', 'stats.py'), output(OUT_STATS, { title: 'Output', tone: (i) => (i === 0 ? 'hot' : i === 4 ? 'keep' : '') })),
+    ),
+  },
+  {
+    label: 'Linear algebra',
+    title: 'dot, solve, eigenvalues, SVD and einsum',
+    kind: 'Toolkit',
+    body: [
+      'For 1D arrays <code>np.dot(a, b)</code> and <code>a @ b</code> give the same number, 32; <code>np.outer</code> gives every product pair. To solve A x = y, use <code>np.linalg.solve</code> (x = [2, 3]) rather than <code>inv(A) @ y</code>: it is faster and more accurate. <code>np.linalg.eigh</code> gives real eigenvalues for symmetric matrices like covariance matrices.',
+      '<code>np.linalg.svd</code> splits any matrix into U, s and Vt. Data built from 2 real patterns plus noise showed it plainly: 2 large singular values (35.0 and 14.2) and the rest near 0.5. Keeping just 2 rebuilt the data with a 2.3 percent error. That is the idea behind PCA and low-rank compression.',
+      '<code>np.einsum</code> writes a product by naming axes: <code>"btd,bsd-&gt;bts"</code> scores every pair of tokens for every item in a batch, the same as <code>Q @ K.transpose(0, 2, 1)</code>. <code>np.linalg.lstsq</code> fits least squares: intercept 2 and slope 3, exactly.',
+    ],
+    example: { title: 'Which function', steps: [
+      'Similarity of two vectors: a @ b (or np.dot).',
+      'Solve a system of equations: np.linalg.solve, never inv.',
+      'Compress or denoise a matrix: SVD, keep the top k.',
+      'Attention scores for a batch: einsum or @ with transpose.',
+    ] },
+    note: { title: 'In AI', text: 'Attention is Q @ Kᵀ per batch item, PCA is an SVD of centred data, LoRA fine-tuning adds a low-rank product of two thin matrices, and linear regression is a least-squares solve (06 Linear Algebra goes deeper).' },
+    plain: [
+      { term: 'solve vs inv', means: 'solve finds x in A x = y directly; inv builds the whole inverse first.', everyday: 'Asking for directions vs buying the whole map.', ai: 'Normal equations, Gaussian processes.' },
+      { term: 'SVD', means: 'Any matrix = rotation × scaling × rotation.', everyday: 'Describing a stretched photo as turn, stretch, turn.', ai: 'PCA, compression, LoRA.' },
+      { term: 'einsum', means: 'A product written by naming the axes to multiply and keep.', everyday: 'A recipe that names which ingredients to combine.', ai: 'Batch attention scores.' },
+    ],
+    lines: span(code, '# linear algebra', 'print(coef.round(3))'),
+    facts: [
+      { label: 'a @ b', value: '32' },
+      { label: 'solve', value: 'x = [2, 3]' },
+      { label: 'Singular values', value: '35.0, 14.2, then ~0.5', hot: true },
+      { label: 'Rank-2 error', value: '2.3 percent' },
+    ],
+    view: () => row(
+      table({ title: 'singular values of X', cols: ['s'], wave: true, lead: (i) => 's' + (i + 1),
+        rows: [['35.0'], ['14.2'], ['0.6'], ['0.5'], ['0.5']], rowTone: (i) => (i < 2 ? 'keep' : '') }),
+      col(codeBox(PY_LINALG, 'python', 'linalg.py'), output(OUT_LINALG, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : i === 3 ? 'hot' : i === 4 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about NumPy',
+    title: 'Fourteen questions interviewers ask about NumPy',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose output proves it.',
@@ -1053,11 +1385,11 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'When an interviewer gives you shapes, write them down and line them up from the right before you answer. Most NumPy mistakes, and most trick questions, are about a shape you did not expect.' },
-    view: () => row(col(...NP_QA.slice(0, 5)), col(...NP_QA.slice(5))),
+    view: () => row(col(...NP_QA.slice(0, 7)), col(...NP_QA.slice(7))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
       'Do each exercise in your own editor before you look at the output. The answers were printed by running the solutions (the last part of the code panel), with NumPy 2.5 on Python 3.13.',
@@ -1066,11 +1398,11 @@ export const lesson: Lesson = {
     example: { title: 'How to practise each one', steps: [
       'Write down the shape of every array before you run anything.',
       'Write the code without looking at the solution.',
-      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Compare with the output lines for that exercise (they start P1 … P8).',
       'Change one thing and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Write softmax and cross-entropy for a batch from scratch: logits (4, 3) and labels [2, 0, 1, 2]. Use the one-hot table from exercise 2, subtract the row max, and clip before the log.' },
-    lines: span(code, '# P1', 'print("P5"'),
+    lines: span(code, '# P1', 'print("P8"'),
     view: () => row(
       col(...NP_PRACTICE_CARDS),
       col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 2 ? 'hot' : i === 3 ? 'keep' : '') })),
