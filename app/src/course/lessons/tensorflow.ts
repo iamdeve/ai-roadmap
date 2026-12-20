@@ -12,6 +12,10 @@
 // machine to machine). The snippets ran one after another in one Python
 // session, so later ones reuse tf, keras, layers, the digits data, make_mlp,
 // model and train_ds.
+//
+// Added in December 2026 after a gap check: a toolkit step (TextVectorization,
+// Normalization, StringLookup, Embedding, BatchNormalization, class_weight and
+// TFLite conversion) and practice 6 to 8, run with TensorFlow 2.22 and Keras 3.16.
 
 import { lineOf } from '../lines';
 import type { Lesson } from '../types';
@@ -276,14 +280,63 @@ print("P4", len(n))
 logits = tf.constant([[1.0, 2.0, 0.0]])
 sparse = keras.losses.SparseCategoricalCrossentropy(from_logits=True)(tf.constant([1]), logits)
 onehot = keras.losses.CategoricalCrossentropy(from_logits=True)(tf.constant([[0.0, 1.0, 0.0]]), logits)
-print("P5", round(float(sparse), 3), round(float(onehot), 3))`;
+print("P5", round(float(sparse), 3), round(float(onehot), 3))
+# P6. Normalization adapted on [2, 4, 6, 8]: what does it give for 6 and 10?
+n = layers.Normalization(); n.adapt(tf.constant([[2.0], [4.0], [6.0], [8.0]]))
+print("P6", [round(float(v), 3) for v in n(tf.constant([[6.0], [10.0]])).numpy().ravel()])
+# P7. parameters of Embedding(input_dim=20000, output_dim=64)
+e = keras.Sequential([keras.Input(shape=(10,)), layers.Embedding(20000, 64)])
+print("P7", e.count_params())
+# P8. class weights for 900 negatives and 100 positives, so both classes count equally
+print("P8", {0: round(1000 / (2 * 900), 3), 1: round(1000 / (2 * 100), 3)})`;
 const TK_OUT_PRACTICE = String.raw`P1 14.0 6.0 27.0
 P2 109386 320 (1, 26, 26, 32)
 P3 16 15
 P4 2
-P5 0.408 0.408`;
+P5 0.408 0.408
+P6 [0.447, 2.236]
+P7 1280000
+P8 {0: 0.556, 1: 5.0}`;
 
 // ---------------------------------------------------------------- code panel
+// toolkit additions, December 2026 (see the header)
+const PY_PREP = String.raw`import io, contextlib, numpy as np, tensorflow as tf, keras
+from keras import layers
+keras.utils.set_random_seed(0)
+texts = np.array(["refund not received", "app crashes on login", "how do I export data", "charged twice", "crash when uploading"])
+y = np.array([0, 1, 2, 0, 1])                       # billing, bug, question
+vec = layers.TextVectorization(max_tokens=50, output_sequence_length=5)
+vec.adapt(texts)                                     # learn the vocabulary from the data
+print([str(w) for w in vec.get_vocabulary()[:6]], vec(["app crashes twice"]).numpy().tolist())
+norm = layers.Normalization(); norm.adapt(np.array([[10.0], [20.0], [30.0]]))
+print([round(float(v), 2) for v in norm(np.array([[20.0], [40.0]])).numpy().ravel()])   # (x - mean) / std learned by adapt
+plan = layers.StringLookup(output_mode="one_hot"); plan.adapt(np.array(["free", "pro", "free"]))
+print([str(w) for w in plan.get_vocabulary()], plan(np.array(["pro", "team"])).numpy().astype(int).tolist())   # unseen "team" -> [UNK]
+model = keras.Sequential([
+    keras.Input(shape=(1,), dtype="string"), vec,
+    layers.Embedding(input_dim=50, output_dim=8),   # token id -> learned vector
+    layers.GlobalAveragePooling1D(),
+    layers.Dense(16), layers.BatchNormalization(), layers.Activation("relu"),
+    layers.Dense(3, activation="softmax")])
+model.compile(optimizer=keras.optimizers.Adam(0.01), loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+X = tf.constant(texts)[:, None]
+hist = model.fit(X, y, epochs=60, verbose=0, class_weight={0: 1.0, 1: 1.0, 2: 2.0})   # the rare class counts double
+print(model.count_params(), round(hist.history["loss"][0], 3), round(hist.history["loss"][-1], 3))
+print(model.predict(tf.constant([["app crashes again"]]), verbose=0).argmax(axis=1).tolist())
+dense = keras.Sequential([keras.Input(shape=(64,)), layers.Dense(256, activation="relu"), layers.Dense(3)])
+conv = tf.lite.TFLiteConverter.from_keras_model(dense)
+with contextlib.redirect_stdout(io.StringIO()):         # the converter prints a long summary; hide it
+    plain = conv.convert()
+    conv.optimizations = [tf.lite.Optimize.DEFAULT]       # 8-bit weights
+    small = conv.convert()
+print(len(plain) // 1024, "KB float32 tflite,", len(small) // 1024, "KB quantised")`;
+const OUT_PREP = String.raw`['', '[UNK]', 'when', 'uploading', 'twice', 'refund'] [[18, 15, 4, 0, 0]]
+[0.0, 2.45]
+['[UNK]', 'free', 'pro'] [[0, 0, 1], [1, 0, 0]]
+659 1.388 0.002
+[1]
+68 KB float32 tflite, 23 KB quantised`;
+
 const PARTS = [
   ['tensors, Variables, eager mode', PY_TENSORS],
   ['GradientTape', PY_TAPE],
@@ -296,6 +349,7 @@ const PARTS = [
   ['tracing and retracing', PY_TRACE],
   ['saving: .keras, weights, SavedModel', PY_SAVE],
   ['the same model in PyTorch and Keras', PY_VS],
+  ['preprocessing layers, class weights, TFLite', PY_PREP],
   ['practice: solutions', TK_PY_PRACTICE],
 ];
 const code = PARTS.map(([t, src], i) => `# ${i + 1}. ${t}\n${src}`).join('\n\n');
@@ -322,6 +376,8 @@ const TK_QA = [
   card('8. How does early stopping work?', 'EarlyStopping watches a validation metric and stops after patience epochs without improvement; restore_best_weights puts back the best epoch. Step 8: stopped after 14 of 100 epochs, best at 9, test 0.967. Pair it with ModelCheckpoint.'),
   card('9. How do you save a Keras model for production?', '.keras for full models in Python, save_weights for weights only, and model.export to a SavedModel for TF Serving, LiteRT on phones or TensorFlow.js; a SavedModel runs without your Python code (step 10).'),
   card('10. PyTorch or TensorFlow, and what changes when you port code?', 'Same ideas, different spellings. Watch transposed Linear/Dense weights, NCHW vs NHWC images, swapped loss argument order and default int types (step 11). PyTorch leads in research and LLMs; TensorFlow in existing production, mobile and TPUs.'),
+  card('11. Why put preprocessing layers inside a Keras model?', 'The saved model then takes raw text or numbers, so serving and mobile apps cannot apply different preprocessing than training. TextVectorization, Normalization and StringLookup learn their state with adapt on training data only (step 12).'),
+  card('12. How do you deploy a Keras model to a phone?', 'Convert it with TFLiteConverter and usually quantise weights to 8 bits with Optimize.DEFAULT: the example shrank from 68 KB to 23 KB. Check accuracy after conversion, since quantisation can cost a little (step 12, 08 Model Quantization).'),
 ];
 
 const TK_PRACTICE_CARDS = [
@@ -330,7 +386,10 @@ const TK_PRACTICE_CARDS = [
   card('3. Count batches', 'tf.data.Dataset.range(1000).batch(64): how many batches? And with drop_remainder=True?'),
   card('4. Count the traces', 'A tf.function f(x, k) is called with k = 1.0, 2.0, 1.0 as Python floats. How many times is it traced?'),
   card('5. Two losses, one answer', 'Logits (1, 2, 0), true class 1. Compute SparseCategoricalCrossentropy with label 1 and CategoricalCrossentropy with [0, 1, 0], both from_logits.'),
-  card('6. Say it out loud', 'Explain to a friend what model.fit does in one epoch, and why you would ever write the loop yourself.', 'keep'),
+  card('6. Normalization by hand', 'A Normalization layer is adapted on [2, 4, 6, 8]. What does it output for 6 and for 10?'),
+  card('7. Embedding size', 'How many parameters does Embedding(input_dim=20000, output_dim=64) have?'),
+  card('8. Class weights', '900 negatives and 100 positives. What class_weight values make both classes count equally (the “balanced” formula n / (2 × count))?'),
+  card('9. Say it out loud', 'Explain to a friend what model.fit does in one epoch, and why you would ever write the loop yourself.', 'keep'),
 ];
 
 // ---------------------------------------------------------------- views
@@ -739,8 +798,42 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Preprocessing',
+    title: 'Preprocessing layers, Embedding, BatchNorm, class weights and TFLite',
+    kind: 'Toolkit',
+    body: [
+      'Keras can do preprocessing inside the model, so the saved model takes raw input. <code>TextVectorization</code> learns a vocabulary with <code>adapt</code> and turns text into padded token ids (“app crashes twice” → [18, 15, 4, 0, 0]); <code>Normalization</code> learns a mean and spread (20 → 0.0, 40 → 2.45); <code>StringLookup</code> one-hot encodes categories, with unseen ones such as “team” going to [UNK].',
+      'A text model chains them: TextVectorization, then <code>Embedding</code> (token id → learned vector), average pooling, Dense, <code>BatchNormalization</code> and a softmax. <code>class_weight</code> in fit makes a rarer class count more in the loss; here question counted double. The 659-parameter model learned the 5 tickets and labelled “app crashes again” as bug (class 1).',
+      'To run on a phone or a small device, convert with <code>tf.lite.TFLiteConverter</code>: the float32 model was 68 KB, and with default 8-bit weight quantisation 23 KB, about a third.',
+    ],
+    example: { title: 'From raw text to a phone', steps: [
+      'adapt TextVectorization on training text only.',
+      'Embedding + pooling + Dense makes a fast baseline classifier.',
+      'class_weight for imbalanced labels.',
+      'TFLiteConverter with Optimize.DEFAULT for mobile.',
+    ] },
+    note: { title: 'Watch out', text: 'Call adapt on the training data only, like fitting a scaler; adapting on all data leaks test statistics. With preprocessing inside the model, the server and the phone cannot drift from what training saw.' },
+    plain: [
+      { term: 'adapt', means: 'Learn a preprocessing layer’s state (vocabulary, mean) from data.', everyday: 'Learning the house rules before you start.', ai: 'Like fit on a scaler.' },
+      { term: 'class_weight', means: 'Multiply the loss of some classes.', everyday: 'Counting a rare vote twice so it is heard.', ai: 'Imbalanced labels.' },
+      { term: 'TFLite', means: 'A small runtime and file format for phones and devices.', everyday: 'A travel edition of a book.', ai: 'On-device models.' },
+    ],
+    lines: part(12),
+    facts: [
+      { label: '“app crashes twice”', value: '[18, 15, 4, 0, 0]' },
+      { label: 'Normalization(40)', value: '2.45' },
+      { label: 'Prediction', value: 'bug (class 1)', hot: true },
+      { label: 'TFLite', value: '68 KB → 23 KB' },
+    ],
+    view: () => row(
+      table({ title: 'the text model', cols: ['does'], lead: (i) => ['TextVectorization', 'Embedding(50, 8)', 'GlobalAveragePooling1D', 'Dense + BatchNorm', 'Dense(3, softmax)'][i],
+        rows: [['text → 5 token ids'], ['id → vector of 8'], ['average the vectors'], ['16 features, normalised'], ['3 class probabilities']], rowTone: (i) => (i === 0 ? 'hot' : '') }),
+      col(codeBox(PY_PREP, 'python', 'preprocessing.py'), output(OUT_PREP, { title: 'Output', tone: (i) => (i === 4 ? 'keep' : i === 5 ? 'hot' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about TensorFlow and Keras',
+    title: 'Twelve questions interviewers ask about TensorFlow and Keras',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
@@ -753,24 +846,24 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'If you mainly use PyTorch, say so, then answer TensorFlow questions by mapping each idea to its PyTorch twin, as step 11 does. Interviewers value knowing the concepts and the traps more than remembering every API name.' },
-    view: () => row(col(...TK_QA.slice(0, 5)), col(...TK_QA.slice(5))),
+    view: () => row(col(...TK_QA.slice(0, 6)), col(...TK_QA.slice(6))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
-      'Do each exercise on paper or in a notebook before you look at the output. The answers were printed by running the solutions (part 12 of the code panel); the file runs on its own.',
+      'Do each exercise on paper or in a notebook before you look at the output. The answers were printed by running the solutions (part 13 of the code panel); the file runs on its own.',
       'Exercises 1, 2 and 5 repeat ideas from earlier lessons in TensorFlow’s words. Exercises 3 and 4 check the two things that most often surprise people: last batches and retracing.',
     ],
     example: { title: 'How to practise each one', steps: [
       'Predict the output before you run your code.',
       'Write the code without looking at the solution.',
-      'Compare with the P1 to P5 lines.',
+      'Compare with the P1 to P8 lines.',
       'Change one number or row and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Rebuild the CNN from the CNNs lesson in Keras with Conv2D and MaxPooling2D on the digits reshaped to (8, 8, 1), train it with fit and EarlyStopping, and compare its accuracy and parameter count with the PyTorch version.' },
-    lines: part(12),
+    lines: part(13),
     view: () => row(
       col(...TK_PRACTICE_CARDS),
       col(
