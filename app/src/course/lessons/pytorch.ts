@@ -14,6 +14,10 @@
 // machine). The snippets ran one after another in one Python session, so
 // later ones reuse torch, nn, F, r, MLP, count, the data loaders, train and
 // evaluate.
+//
+// Added in December 2026 after a gap check: a toolkit step (cat and stack,
+// topk, gather, where, numpy sharing, random_split, Embedding, LayerNorm,
+// BatchNorm, Dropout) and practice 6 to 8, run the same way with PyTorch 2.15.
 
 import { lineOf } from '../lines';
 import type { Lesson } from '../types';
@@ -305,14 +309,65 @@ print("P4", len(DataLoader(ds, batch_size=64)), len(DataLoader(ds, batch_size=64
 # P5. cross-entropy by hand
 logits, target = torch.tensor([[1.0, 2.0, 0.0]]), torch.tensor([1])
 hand = -math.log(math.exp(2) / (math.exp(1) + math.exp(2) + math.exp(0)))
-print("P5", round(hand, 3), round(F.cross_entropy(logits, target).item(), 3))`;
+print("P5", round(hand, 3), round(F.cross_entropy(logits, target).item(), 3))
+# P6. stack 32 images of (3, 28, 28) into a batch, and join two batches of 32
+imgs = [torch.zeros(3, 28, 28) for _ in range(32)]
+batch = torch.stack(imgs)
+print("P6", tuple(batch.shape), tuple(torch.cat([batch, batch]).shape))
+# P7. parameters of nn.Embedding(50000, 768), and its size in float32 MB
+e = nn.Embedding(50000, 768)
+print("P7", e.weight.numel(), round(e.weight.numel() * 4 / 1e6, 1))
+# P8. the top-3 classes for logits [0.2, 3.1, 1.7, 2.9, 0.5]
+print("P8", torch.tensor([0.2, 3.1, 1.7, 2.9, 0.5]).topk(3).indices.tolist())`;
 const PT_OUT_PRACTICE = String.raw`P1 (4, 5, 3) (2, 4) (5, 6, 2)
 P2 14.0 42.0
 P3 109386 218772
 P4 16 15 40
-P5 0.408 0.408`;
+P5 0.408 0.408
+P6 (32, 3, 28, 28) (64, 3, 28, 28)
+P7 38400000 153.6
+P8 [1, 3, 2]`;
 
 // ---------------------------------------------------------------- code panel
+// toolkit additions, December 2026 (see the header)
+const PY_TOOLKIT = String.raw`import torch, torch.nn as nn
+from torch.utils.data import TensorDataset, random_split
+torch.manual_seed(0)
+a, b = torch.ones(2, 3), torch.zeros(2, 3)
+print(tuple(torch.cat([a, b]).shape), tuple(torch.cat([a, b], dim=1).shape), tuple(torch.stack([a, b]).shape))
+logits = torch.tensor([[0.1, 2.5, 0.3, 1.9], [1.2, 0.2, 3.1, 0.4]])
+vals, idx = logits.topk(2, dim=1)                   # best 2 classes per row
+print(idx.tolist(), [[round(v, 2) for v in r] for r in vals.tolist()])
+labels = torch.tensor([1, 3])
+print([round(v, 2) for v in logits.gather(1, labels[:, None]).squeeze(1).tolist()])   # the score of each true label
+print([round(v, 2) for v in torch.where(logits > 1.0, logits, torch.zeros_like(logits))[0].tolist()])
+n = torch.zeros(3); arr = n.numpy(); arr[0] = 7     # .numpy() shares memory on the CPU
+print(n.tolist(), torch.from_numpy(arr).data_ptr() == n.data_ptr())
+ds = TensorDataset(torch.arange(100).float()[:, None])
+train, val = random_split(ds, [80, 20], generator=torch.Generator().manual_seed(42))
+print(len(train), len(val), sorted(val.indices)[:5])
+emb = nn.Embedding(num_embeddings=1000, embedding_dim=8)     # token id -> learned vector
+print(tuple(emb(torch.tensor([[5, 42, 7]])).shape), sum(p.numel() for p in emb.parameters()))
+x = torch.randn(4, 8) * 5 + 3
+ln = nn.LayerNorm(8)
+print(round(x[0].mean().item(), 2), round(ln(x)[0].mean().item(), 2), round(ln(x)[0].std(unbiased=False).item(), 2))
+bn = nn.BatchNorm1d(8)
+print(round(bn(x)[:, 0].mean().item(), 2), [round(v, 2) for v in bn.running_mean[:2].tolist()])   # running stats move 10 percent per batch
+drop = nn.Dropout(p=0.5); ones = torch.ones(10)
+drop.train(); print(drop(ones).tolist())
+drop.eval(); print(drop(ones).tolist())`;
+const OUT_TOOLKIT = String.raw`(4, 3) (2, 6) (2, 2, 3)
+[[1, 3], [2, 0]] [[2.5, 1.9], [3.1, 1.2]]
+[2.5, 0.4]
+[0.0, 2.5, 0.0, 1.9]
+[7.0, 0.0, 0.0] True
+80 20 [0, 2, 8, 14, 23]
+(1, 3, 8) 8000
+3.71 0.0 1.0
+0.0 [-0.21, 0.22]
+[2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 0.0, 0.0, 2.0, 0.0]
+[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]`;
+
 const PARTS = [
   ['tensors: dtype, device, shared memory', PY_TENSORS],
   ['broadcasting and shape operations', PY_SHAPES],
@@ -325,6 +380,7 @@ const PARTS = [
   ['saving and loading checkpoints', PY_SAVE],
   ['debugging: one batch and silent bugs', PY_DEBUG],
   ['speed: device, inference_mode, bfloat16, batching', PY_SPEED],
+  ['toolkit: cat, stack, topk, gather, split, layers', PY_TOOLKIT],
   ['practice: solutions', PT_PY_PRACTICE],
 ];
 const code = PARTS.map(([t, src], i) => `# ${i + 1}. ${t}\n${src}`).join('\n\n');
@@ -351,6 +407,8 @@ const PT_QA = [
   card('8. How do you save and load a model correctly?', 'Save state_dicts (model, optimizer, epoch) with torch.save; rebuild the same class, then load_state_dict. Load with weights_only=True or safetensors, because pickles can run code. Step 9: a fresh model went from 0.047 to 0.969 with identical predictions.'),
   card('9. Your loss does not go down. What do you check?', 'Overfit one batch (step 10: loss 0.0017); check loss inputs (logits, int64 targets) and shapes; check zero_grad and the step order; try learning rates 10× up and down; look at the data and labels; for nan, lower the lr and clip gradients.'),
   card('10. How do you make inference fast?', 'Batch requests (12× more rows per second at batch 512, step 11), use inference_mode, half precision (bfloat16 autocast), a GPU, and torch.compile. Measure throughput and latency separately, because bigger batches can make each answer slower.'),
+  card('11. torch.cat or torch.stack?', 'cat joins tensors along an axis they already have, (2, 3) and (2, 3) → (4, 3); stack adds a new axis, → (2, 2, 3). Turning 32 examples of (3, 28, 28) into a batch is stack → (32, 3, 28, 28) (step 12, practice 6).'),
+  card('12. LayerNorm or BatchNorm, and how does Dropout differ at test time?', 'LayerNorm normalises each example over its features and works the same in training and inference, which suits transformers and batch size 1. BatchNorm normalises over the batch and keeps running statistics for eval. Dropout zeroes and rescales only in train mode (step 12).'),
 ];
 
 const PT_PRACTICE_CARDS = [
@@ -359,7 +417,10 @@ const PT_PRACTICE_CARDS = [
   card('3. Count parameters', 'Linear(784, 128), ReLU, Linear(128, 64), ReLU, Linear(64, 10). How many parameters, and how many extra numbers does Adam keep?'),
   card('4. Count batches', '1,000 examples, batch size 64. How many batches, how many with drop_last=True, and how big is the last batch without it?'),
   card('5. Cross-entropy by hand', 'Logits (1, 2, 0), true class 1. Compute the loss by hand, then check it with F.cross_entropy.'),
-  card('6. Say it out loud', 'Explain to a friend what each of the five lines of a training loop does, and what goes wrong if you drop zero_grad.', 'keep'),
+  card('6. Make a batch', 'Stack 32 images of shape (3, 28, 28) into one batch, then join two such batches. Give both shapes.'),
+  card('7. Embedding size', 'How many parameters does nn.Embedding(50000, 768) have, and how many MB in float32?'),
+  card('8. Top 3', 'Which class indexes does topk(3) return for the logits [0.2, 3.1, 1.7, 2.9, 0.5]?'),
+  card('9. Say it out loud', 'Explain to a friend what each of the five lines of a training loop does, and what goes wrong if you drop zero_grad.', 'keep'),
 ];
 
 // ---------------------------------------------------------------- views
@@ -765,8 +826,43 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Toolkit',
+    title: 'Everyday tensor tools and the layers you meet in every model',
+    kind: 'Toolkit',
+    body: [
+      '<code>torch.cat</code> joins along an existing axis (two (2, 3) tensors → (4, 3) or (2, 6)); <code>torch.stack</code> adds a new axis → (2, 2, 3), the way single examples become a batch. <code>topk(2)</code> gives the best 2 classes per row with their scores; <code>gather</code> picks one value per row by index, here the score of each true label; <code>torch.where</code> chooses per element.',
+      '<code>tensor.numpy()</code> shares memory on the CPU: changing the array changed the tensor to [7, 0, 0]. <code>random_split</code> divides a Dataset into train and validation (80 and 20) with a seeded generator, so the split repeats.',
+      'Layers you will meet everywhere: <code>nn.Embedding(1000, 8)</code> is a learnable table of 8,000 numbers that turns token ids into vectors; <code>nn.LayerNorm</code> rescales each example to mean 0 and spread 1 (transformers); <code>nn.BatchNorm1d</code> normalises over the batch and keeps running statistics (CNNs); <code>nn.Dropout(0.5)</code> zeroes about half the values and doubles the rest in train mode, and does nothing in eval mode.',
+    ],
+    example: { title: 'Where each one shows up', steps: [
+      'Batching a list of examples: torch.stack.',
+      'Top-5 accuracy, beam search: topk.',
+      'The loss picks the true-class score: gather.',
+      'Token ids into a transformer: nn.Embedding, then LayerNorm in every block.',
+    ] },
+    note: { title: 'Watch out', text: 'Dropout and BatchNorm behave differently in train and eval mode, which is why a forgotten model.eval() changes predictions from run to run (step 4 and step 10). LayerNorm has no such mode switch.' },
+    plain: [
+      { term: 'cat vs stack', means: 'cat joins along an existing axis; stack adds a new one.', everyday: 'Taping pages end to end vs piling them.', ai: 'Batching examples.' },
+      { term: 'nn.Embedding', means: 'A lookup table from ids to learned vectors.', everyday: 'A phone book from name to number.', ai: 'Token and item embeddings.' },
+      { term: 'LayerNorm vs BatchNorm', means: 'Normalise within each example vs across the batch.', everyday: 'Grading each student on their own scale vs the class curve.', ai: 'Transformers vs CNNs.' },
+    ],
+    lines: part(12),
+    facts: [
+      { label: 'stack two (2, 3)', value: '(2, 2, 3)' },
+      { label: 'Embedding(1000, 8)', value: '8,000 parameters' },
+      { label: 'LayerNorm output', value: 'mean 0.0, std 1.0', hot: true },
+      { label: 'Dropout in eval', value: 'no change' },
+    ],
+    view: () => row(
+      table({ title: 'pick the tool', cols: ['does'], lead: (i) => ['torch.cat', 'torch.stack', 'topk', 'gather', 'random_split', 'nn.Dropout'][i],
+        rows: [['join on an axis'], ['add a new axis'], ['best k per row'], ['one value per row by index'], ['train / validation split'], ['zero half in train only']],
+        rowTone: (i) => (i === 1 ? 'keep' : '') }),
+      col(codeBox(PY_TOOLKIT, 'python', 'toolkit.py'), output(OUT_TOOLKIT, { title: 'Output', tone: (i) => (i === 4 ? 'hot' : i === 7 ? 'keep' : i === 10 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about PyTorch',
+    title: 'Twelve questions interviewers ask about PyTorch',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
@@ -779,24 +875,24 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'Coding interviews often hand you a broken training script. Look first for the silent bugs of step 10: a missing zero_grad, a missing model.eval(), softmax before CrossEntropyLoss, float targets, and a shape mismatch in the loss.' },
-    view: () => row(col(...PT_QA.slice(0, 5)), col(...PT_QA.slice(5))),
+    view: () => row(col(...PT_QA.slice(0, 6)), col(...PT_QA.slice(6))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
-      'Do each exercise on paper or in a notebook before you look at the output. The answers were printed by running the solutions (part 12 of the code panel); the file runs on its own.',
+      'Do each exercise on paper or in a notebook before you look at the output. The answers were printed by running the solutions (part 13 of the code panel); the file runs on its own.',
       'Exercises 1, 2 and 5 are the shape, autograd and loss questions interviewers like. Exercises 3 and 4 are quick sums you should be able to do in your head.',
     ],
     example: { title: 'How to practise each one', steps: [
       'Predict the output before you run your code.',
       'Write the code without looking at the solution.',
-      'Compare with the P1 to P5 lines.',
+      'Compare with the P1 to P8 lines.',
       'Change one number or row and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Take the training loop of step 6 and add three things: a validation split with early stopping, a cosine schedule, and a checkpoint saved whenever validation accuracy improves. Then break it on purpose with each bug from step 10 and check that you can spot each one from the numbers alone.' },
-    lines: part(12),
+    lines: part(13),
     view: () => row(
       col(...PT_PRACTICE_CARDS),
       col(
