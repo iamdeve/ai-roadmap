@@ -11,7 +11,12 @@
 // typed). The machine had no access to the Hugging Face Hub, so nothing was
 // downloaded: tiny BERT and GPT-2 models were built from configs and trained
 // on made-up shop reviews and orders. That data is easy, so accuracies reach
-// 1.000; real data will not. Timings come from one run. Snippets share a session.
+// 1.000; real data will not. Timings come from one run. Snippets share a session.//
+// Added in December 2026 after a gap check: a toolkit step (beam search,
+// repetition controls, hidden states as sentence vectors, loading in
+// bfloat16) and practice 6 to 8. It ran after the other snippets in the same
+// session with the same versions.
+
 import { lineOf } from '../lines';
 import type { Lesson } from '../types';
 import { callout, code as codeBox, col, output, row, table, type Tone } from '../views';
@@ -257,14 +262,52 @@ steps = 25_600 // 16 // 4 * 3
 print(f'P4 {steps:,} optimizer steps (each sees 64 examples)')
 
 # P5. Cross-entropy loss when the model gives the right label 0.8, then 0.1
-print(f'P5 p=0.8 loss {-math.log(0.8):.3f}; p=0.1 loss {-math.log(0.1):.3f}')`;
+print(f'P5 p=0.8 loss {-math.log(0.8):.3f}; p=0.1 loss {-math.log(0.1):.3f}')
+
+# P6. greedy vs beam search with 4 beams, 20 new tokens: sequences pushed through the model
+print("P6 greedy %d, beam %d sequence-steps (4x the work)" % (20, 4 * 20))
+
+# P7. weights of a 7B model in float32, bfloat16, int8 and 4-bit, in GB
+print("P7", ", ".join("%s %.1f GB" % (n, 7e9 * b / 1e9) for n, b in [("fp32", 4), ("bf16", 2), ("int8", 1), ("4-bit", 0.5)]))
+
+# P8. mean pooling with a mask: token vectors [1, 2], [3, 4] and a pad [9, 9], mask [1, 1, 0]
+toks, mask = [[1, 2], [3, 4], [9, 9]], [1, 1, 0]
+print("P8", [sum(v[d] * m for v, m in zip(toks, mask)) / sum(mask) for d in range(2)])`;
 const TRF_OUT_PRACTICE = String.raw`P1 8,388,608 trainable parameters, 0.12% of 7 billion
 P2 max_length=128: 512 tokens; dynamic: 120 tokens
 P3 without a cache 39,900 positions; with a cache 300 (133x fewer)
 P4 1,200 optimizer steps (each sees 64 examples)
-P5 p=0.8 loss 0.223; p=0.1 loss 2.303`;
+P5 p=0.8 loss 0.223; p=0.1 loss 2.303
+P6 greedy 20, beam 80 sequence-steps (4x the work)
+P7 fp32 28.0 GB, bf16 14.0 GB, int8 7.0 GB, 4-bit 3.5 GB
+P8 [2.0, 3.0]`;
 
 // ---------------------------------------------------------------- code panel
+// toolkit additions, December 2026 (see the header)
+const PY_DECODE = String.raw`beams = lm.generate(**prompt, max_new_tokens=8, num_beams=4, num_return_sequences=2, do_sample=False)
+print('beam search, top 2: ', [show(b) for b in beams])
+loop = lm.generate(**prompt, max_new_tokens=12, do_sample=False, min_new_tokens=12)
+fixed = lm.generate(**prompt, max_new_tokens=12, do_sample=False, min_new_tokens=12, no_repeat_ngram_size=2, repetition_penalty=1.3)
+print('forced to 12 tokens:', show(loop[0]))
+print('no repeated pairs:  ', show(fixed[0]))
+enc = tok(['great fabric, fast delivery', 'lovely fabric and quick delivery', 'parcel arrived torn'], padding=True, return_tensors='pt')
+with torch.no_grad():
+    out = clf_model(**enc, output_hidden_states=True)
+print('hidden states:', len(out.hidden_states), 'tensors of', tuple(out.hidden_states[-1].shape), '(embeddings + one per layer)')
+m = enc['attention_mask'].unsqueeze(-1)
+vec = (out.hidden_states[-1] * m).sum(1) / m.sum(1)          # mean over real tokens only
+vec = torch.nn.functional.normalize(vec, dim=1)
+print('cosine 0-1 %.3f, 0-2 %.3f' % ((vec[0] @ vec[1]).item(), (vec[0] @ vec[2]).item()))
+big32 = AutoModelForCausalLM.from_config(GPT2Config(vocab_size=500, n_positions=1024, n_embd=256, n_layer=6, n_head=8))
+big16 = AutoModelForCausalLM.from_config(GPT2Config(vocab_size=500, n_positions=1024, n_embd=256, n_layer=6, n_head=8), dtype=torch.bfloat16)
+print('float32 %.1f MB, bfloat16 %.1f MB' % (big32.get_memory_footprint() / 1e6, big16.get_memory_footprint() / 1e6))`;
+const OUT_DECODE = String.raw`beam search, top 2:  ['large deliver friday', 'large deliver monday']
+forced to 12 tokens: large deliver friday size large deliver friday friday friday friday friday friday
+no repeated pairs:   large deliver friday size small deliver monday friday friday monday monday size
+hidden states: 3 tensors of (3, 13, 64) (embeddings + one per layer)
+cosine 0-1 0.534, 0-2 -0.936
+float32 20.5 MB, bfloat16 10.3 MB`;
+
 const PARTS = [
   ['Auto classes', PY_AUTO],
   ['by hand', PY_HAND],
@@ -276,6 +319,7 @@ const PARTS = [
   ['KV cache and streaming', PY_CACHE],
   ['chat templates', PY_CHAT],
   ['LoRA with peft', PY_LORA],
+  ['beam search, repetition, hidden states, bfloat16', PY_DECODE],
   ['practice: solutions', TRF_PY_PRACTICE],
 ];
 const code = PARTS.map(([t, src], i) => `# ${i + 1}. ${t}\n${src}`).join('\n\n');
@@ -302,6 +346,8 @@ const TRF_QA = [
   card('8. Which generate() settings do you use, and where do they live?', 'Greedy (do_sample=False) gives the same answer every time; sampling with temperature and top_p gives variety (step 7). max_new_tokens caps the length and eos_token_id stops early. num_return_sequences returns several answers. Settings can be saved as generation_config.json next to the model, and generate uses them when you pass none. 09 Text Generation covers beam search and the theory.'),
   card('9. What is the KV cache, and why is it on by default?', 'When generating, each new token needs the keys and values of all earlier tokens. The cache keeps them, so each step processes only the new token. Without it the whole sequence is run again each step: 300 new tokens took 4.23 s instead of 1.08 s on our small model (step 8), and the gap grows with length. It costs memory that grows with sequence length and batch size (08 Context Windows).'),
   card('10. What are chat templates, and what can go wrong?', 'Chat models are trained on text with special markers for each role. tokenizer.apply_chat_template turns a list of messages into that exact text, and add_generation_prompt=True adds the opening of the assistant’s turn so the model answers rather than continuing the user’s message (step 9). Using the wrong template, or none, quietly makes answers worse. LoRA with peft then lets you fine-tune such a model cheaply: 3.6% of the parameters trained, a 24 KB adapter, and merge_and_unload for serving (step 10).'),
+  card('11. Beam search or sampling, and how do you stop repetition?', 'Beam search keeps the k best partial answers and suits short exact outputs; sampling with temperature and top_p reads more naturally for chat. When greedy text looped (“friday friday friday”), no_repeat_ngram_size=2 and repetition_penalty=1.3 broke the loop (step 11).'),
+  card('12. How do you get a sentence vector from a transformer?', 'Ask for output_hidden_states, take the last layer, and average over real tokens using the attention mask (or use the [CLS] vector, or a model trained for embeddings). Two happy reviews scored cosine 0.534 and a complaint −0.936 (step 11, practice 8).'),
 ];
 
 const TRF_PRACTICE_CARDS = [
@@ -310,6 +356,9 @@ const TRF_PRACTICE_CARDS = [
   card('P3. KV cache', 'A 100-token prompt, 200 new tokens. About how many token positions does the model process without a KV cache and with one?'),
   card('P4. Trainer steps', '25,600 examples, batch size 16, gradient accumulation 4, 3 epochs. How many optimizer steps?'),
   card('P5. Loss', 'What is the cross-entropy loss when the model gives the right label a probability of 0.8? And 0.1?'),
+  card('P6. Beam cost', 'Greedy decoding versus beam search with 4 beams, for 20 new tokens: how many sequence-steps go through the model?'),
+  card('P7. Memory by dtype', 'How many GB do the weights of a 7-billion-parameter model take in float32, bfloat16, int8 and 4-bit?'),
+  card('P8. Masked mean', 'Token vectors [1, 2], [3, 4] and a padding token [9, 9] with mask [1, 1, 0]. What is the masked mean?'),
   card('Say it out loud', 'In one minute: “Walk me through fine-tuning a Hugging Face model to classify our customer reviews, from loading it to using it in our app.”', 'keep'),
 ];
 
@@ -664,8 +713,42 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Decoding & vectors',
+    title: 'Beam search, repetition controls, hidden states and loading in bfloat16',
+    kind: 'Toolkit',
+    body: [
+      '<code>num_beams=4</code> keeps the 4 best partial answers at each step instead of 1, and <code>num_return_sequences=2</code> returns the top 2: “large deliver friday” and “large deliver monday”. Beam search suits short, exact outputs such as translation or extraction; for chat, sampling reads more naturally (step 7).',
+      'Forced to write 12 tokens, greedy decoding looped: “… friday friday friday friday”. <code>no_repeat_ngram_size=2</code> forbids repeating any pair of tokens and <code>repetition_penalty=1.3</code> lowers the score of tokens already used, so the text varied instead.',
+      '<code>output_hidden_states=True</code> returns the vectors after every layer: 3 tensors of (3, 13, 64) for this 2-layer model. Averaging the last layer over the real tokens only (using the attention mask) gives one vector per text: the two happy reviews scored cosine 0.534, the torn parcel −0.936. Loading with <code>dtype=torch.bfloat16</code> halved memory from 20.5 MB to 10.3 MB; with real checkpoints, <code>device_map="auto"</code> spreads layers over the GPUs you have.',
+    ],
+    example: { title: 'Pick the setting', steps: [
+      'Exact, short answers: num_beams 3 to 5.',
+      'Loops or stutters: repetition_penalty 1.1 to 1.3, or no_repeat_ngram_size.',
+      'Sentence vectors from any encoder: output_hidden_states + masked mean.',
+      'Fit a bigger model: dtype bfloat16, then 8- or 4-bit (08 Model Quantization).',
+    ] },
+    note: { title: 'Watch out', text: 'Mean-pool with the attention mask, or the padding tokens pull every short text’s vector towards the same point. And a vector from a classifier is shaped by its labels; for search, use a model trained for embeddings (10 Embeddings).' },
+    plain: [
+      { term: 'beam search', means: 'Keep the k best partial answers at each step.', everyday: 'Following the 4 most promising routes at every junction.', ai: 'Translation, extraction.' },
+      { term: 'repetition penalty', means: 'Lower the score of tokens already generated.', everyday: 'A rule against saying the same word twice.', ai: 'Stops loops.' },
+      { term: 'hidden states', means: 'The vectors each layer produces for every token.', everyday: 'Drafts of an essay after each edit.', ai: 'Sentence embeddings.' },
+    ],
+    lines: part(11),
+    facts: [
+      { label: 'Beam top 2', value: 'friday, monday' },
+      { label: 'Greedy, 12 tokens', value: 'loops on friday', hot: true },
+      { label: 'Hidden states', value: '3 × (3, 13, 64)' },
+      { label: 'bfloat16', value: '20.5 → 10.3 MB' },
+    ],
+    view: () => row(
+      table({ title: 'decoding settings', cols: ['what it does'], lead: (i) => ['num_beams', 'num_return_sequences', 'no_repeat_ngram_size', 'repetition_penalty', 'min_new_tokens'][i],
+        rows: [['keep k best partial answers'], ['return several answers'], ['never repeat an n-gram'], ['penalise used tokens'], ['do not stop early']], rowTone: (i) => (i === 3 ? 'hot' : '') }),
+      col(codeBox(PY_DECODE, 'python', 'decode_vectors.py'), output(OUT_DECODE, { title: 'Output', tone: (i) => (i === 1 ? 'drop' : i === 2 ? 'keep' : i === 5 ? 'hot' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about the transformers library',
+    title: 'Twelve questions interviewers ask about the transformers library',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
@@ -678,24 +761,24 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'For an applied role, describe one model you fine-tuned or would fine-tune end to end: the head, the data and collator, the baseline and metric, the Trainer settings, LoRA or full fine-tuning, and how you served it with the right chat template and generate settings.' },
-    view: () => row(col(...TRF_QA.slice(0, 5)), col(...TRF_QA.slice(5))),
+    view: () => row(col(...TRF_QA.slice(0, 6)), col(...TRF_QA.slice(6))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
-      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (part 11 of the code panel), which need no imports.',
-      'Exercise 1 is LoRA size; 2 is padding; 3 is the KV cache; 4 is Trainer steps; 5 is the loss.',
+      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (part 12 of the code panel), which need no imports.',
+      'Exercise 1 is LoRA size; 2 is padding; 3 is the KV cache; 4 is Trainer steps; 5 is the loss; 6 is beam cost; 7 is memory by dtype; 8 is mean pooling.',
     ],
     example: { title: 'How to practise each one', steps: [
       'Predict the output before you run your code.',
       'Write the code without looking at the solution.',
-      'Compare with the P1 to P5 lines.',
+      'Compare with the P1 to P8 lines.',
       'Change one number or row and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Fine-tune a small pretrained model such as DistilBERT on 1,000 of your own labelled reviews or messages with Trainer. Record accuracy before and after, then repeat with LoRA through peft and compare accuracy, training time and the size of what you save. Write down which you would ship and why.' },
-    lines: part(11),
+    lines: part(12),
     view: () => row(
       col(...TRF_PRACTICE_CARDS),
       col(
