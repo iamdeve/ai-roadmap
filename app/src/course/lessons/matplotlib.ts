@@ -1,8 +1,9 @@
 // 03 · Matplotlib: figure and axes, plot() a loss curve, labels and legend,
 // train vs validation (overfitting), log scale and a learning-rate sweep,
 // mean ± std over seeds with a twin axis, scatter, bar, histogram, a subplots
-// grid, imshow for a confusion matrix, and savefig; then ten interview
-// questions and five practice exercises.
+// grid, imshow for a confusion matrix, savefig, reference lines and arrows,
+// barh, error bars and box plots, ROC and precision-recall curves; then
+// thirteen interview questions and eight practice exercises.
 //
 // Every snippet below was run with matplotlib 3.11 (Agg backend), NumPy 1.25
 // and Python 3.11, in order, in one session (so `rng` keeps drawing the same
@@ -13,7 +14,9 @@
 // practice parts ran later in the same session with matplotlib 3.11.2, NumPy
 // 2.5 and Python 3.13, using their own generators so `rng` draws the same
 // numbers as before; their charts were saved at dpi 140 with the same
-// bbox_inches="tight".
+// bbox_inches="tight". The three toolkit steps (annotate.png, more-charts.png,
+// roc-pr.png) and practice 6 to 8 ran in December 2026 on matplotlib 3.11.2
+// with Python 3.13, saved the same way.
 
 import type { Lesson } from '../types';
 import { callout, code as codeBox, col, output, row, type Tone } from '../views';
@@ -241,6 +244,66 @@ loss_hd.png     1200 x 700 px
 loss_tight.png  525 x 333 px
 21 KB svg`;
 
+// toolkit steps added Dec 2026: matplotlib 3.11.2, scikit-learn 1.10, Python 3.13;
+// charts saved at dpi 140 with bbox_inches="tight".
+const PY_ANNOT = String.raw`import numpy as np
+import matplotlib.pyplot as plt
+ep = np.arange(1, 21)
+val = 1.2 * np.exp(-ep / 4) + 0.02 * (ep - 11) ** 2 / 10 + 0.35
+best = int(ep[val.argmin()])
+plt.style.use("seaborn-v0_8-whitegrid")              # one line changes the whole look
+fig, ax = plt.subplots(figsize=(6, 3.5), layout="constrained")
+ax.plot(ep, val, marker="o", label="validation loss")
+ax.axhline(0.5, color="grey", linestyle="--", label="target 0.5")
+ax.axvline(best, color="tab:red", linestyle=":")
+ax.annotate(f"best epoch {best}\nloss {val.min():.2f}", xy=(best, val.min()), xytext=(best + 3, val.min() + 0.35),
+            arrowprops=dict(arrowstyle="->"))
+ax.text(1.2, 0.43, "below target: good enough", fontsize=8, color="grey")
+ax.set(xlim=(0, 21), ylim=(0.3, 1.4), xlabel="epoch", ylabel="loss", title="Mark what matters")
+ax.set_xticks([1, 5, 10, 15, 20])
+ax.legend(loc="upper right")
+print(best, round(float(val.min()), 3), tuple(float(v) for v in ax.get_xlim()), len(ax.lines), "lines")
+plt.style.use("default")`;
+const OUT_ANNOT = String.raw`14 0.404 (0.0, 21.0) 3 lines`;
+const PY_MORE = String.raw`import numpy as np
+import matplotlib.pyplot as plt
+feat = {"worst perimeter": 0.18, "worst radius": 0.13, "mean concave pts": 0.10, "worst area": 0.08, "mean texture": 0.03}
+models = ["logistic", "forest", "boosting", "tree"]
+mean = [0.979, 0.967, 0.970, 0.926]; std = [0.012, 0.016, 0.014, 0.021]
+rng = np.random.default_rng(5)
+lens = [rng.normal(12, 3, 200), rng.normal(20, 6, 200), rng.normal(8, 2, 200)]
+fig, axs = plt.subplots(1, 3, figsize=(11, 3.4), layout="constrained")
+names, vals = zip(*sorted(feat.items(), key=lambda kv: kv[1]))
+axs[0].barh(names, vals, color="tab:blue")                    # long labels fit on a horizontal bar
+axs[0].set(title="Feature importance", xlabel="importance")
+axs[1].errorbar(models, mean, yerr=std, fmt="o", capsize=4)  # mean with a +/- 1 std whisker
+axs[1].set(title="CV accuracy, mean ± std", ylim=(0.88, 1.0))
+axs[2].boxplot(lens, tick_labels=["bug", "billing", "question"])
+axs[2].set(title="Words per ticket", ylabel="words")
+print("medians", [round(float(np.median(l)), 1) for l in lens], "| bars", len(axs[0].patches), "| models", len(mean))`;
+const OUT_MORE = String.raw`medians [11.7, 19.7, 8.2] | bars 5 | models 4`;
+const PY_ROCPR = String.raw`import matplotlib.pyplot as plt
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.metrics import RocCurveDisplay, PrecisionRecallDisplay
+X, y = load_breast_cancer(return_X_y=True)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25, stratify=y, random_state=0)
+lr = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)).fit(X_tr, y_tr)
+tree = DecisionTreeClassifier(max_depth=3, random_state=0).fit(X_tr, y_tr)
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(9, 3.8), layout="constrained")
+for name, m in [("logistic", lr), ("tree depth 3", tree)]:
+    p = m.predict_proba(X_te)[:, 1]
+    r = RocCurveDisplay.from_predictions(y_te, p, name=name, ax=a1)
+    q = PrecisionRecallDisplay.from_predictions(y_te, p, name=name, ax=a2)
+    print(name, "AUC %.3f" % r.roc_auc, "AP %.3f" % q.average_precision)
+a1.plot([0, 1], [0, 1], "k--", lw=0.8, label="chance")
+a1.set_title("ROC curve"); a2.set_title("Precision-recall curve")`;
+const OUT_ROCPR = String.raw`logistic AUC 0.995 AP 0.997
+tree depth 3 AUC 0.938 AP 0.954`;
 const PY_PRACTICE = `rng3 = np.random.default_rng(7)
 
 # P1: box plot of two groups, with outliers
@@ -275,12 +338,35 @@ for i in range(25):
     fig, ax = plt.subplots()
 print("P5", len(plt.get_fignums()), end=" ")
 plt.close("all")
-print(len(plt.get_fignums()))`;
+print(len(plt.get_fignums()))
+# P6: horizontal bars, largest at the top
+imp = {"age": 0.05, "income": 0.31, "tenure": 0.17, "plan": 0.09}
+fig, ax = plt.subplots()
+names, vals = zip(*sorted(imp.items(), key=lambda kv: kv[1]))
+ax.barh(names, vals)
+print("P6", [t.get_text() for t in ax.get_yticklabels()])
+
+# P7: mark the lowest validation loss with an arrow
+val = np.array([0.9, 0.6, 0.45, 0.41, 0.43, 0.5])
+fig, ax = plt.subplots()
+ax.plot(val)
+i = int(val.argmin())
+a = ax.annotate("best", xy=(i, float(val[i])), xytext=(i + 1, float(val[i]) + 0.2), arrowprops=dict(arrowstyle="->"))
+print("P7", a.xy)
+
+# P8: two charts that must share one y scale
+fig, (l, r) = plt.subplots(1, 2, sharey=True)
+l.plot([0.2, 0.9]); r.plot([0.4, 0.6])
+print("P8", l.get_ylim() == r.get_ylim())
+plt.close("all")`;
 const OUT_PRACTICE = `P1 [29.0, 54.3] [2, 3]
 P2 (3,) True
 P3 [-0.175, 0.825, 1.825, 0.175, 1.175, 2.175]
 P4 (900, 1200)
-P5 25 0`;
+P5 25 0
+P6 ['age', 'plan', 'tenure', 'income']
+P7 (3, 0.41)
+P8 True`;
 
 // ---------------------------------------------------------------- code panel
 // One program: the snippets above, in the order they ran.
@@ -297,7 +383,10 @@ const parts: [key: string, head: string, src: string][] = [
   ['grid', '# 10. a 2 x 2 grid of plots', PY_GRID],
   ['cm', '# 11. imshow: a confusion matrix with numbers', PY_CM],
   ['save', '# 12. save to a file', PY_SAVE],
-  ['practice', '# 13. practice: solutions', PY_PRACTICE],
+  ['annotate', '# 13. reference lines, arrows, limits and a style', PY_ANNOT],
+  ['morecharts', '# 14. barh, errorbar, boxplot', PY_MORE],
+  ['rocpr', '# 15. ROC and precision-recall curves', PY_ROCPR],
+  ['practice', '# 16. practice: solutions', PY_PRACTICE],
 ];
 const code = parts.map(([, h, s]) => `${h}\n${s}`).join('\n\n');
 /** Code-panel lines of one part (its header and its code). */
@@ -332,6 +421,9 @@ const MP_QA = [
   card('8. How do you read a confusion matrix?', 'Rows are the true class, columns the prediction. The diagonal is correct, and everything off it is a mistake of one particular kind: 7 true “neg” were called “pos”. Accuracy is the diagonal over the total, 0.883 here (step 11).'),
   card('9. Your script makes thousands of charts and runs out of memory. Why?', 'pyplot keeps every figure open until you close it: 25 figures made in a loop were all still open. Call plt.close(fig) after saving each one, or plt.close("all"); on a server also use the Agg backend, which draws without a window (step 12, practice 5).'),
   card('10. How do you save a chart for a report or a paper?', 'fig.savefig with a dpi for pixel size (a 4 × 3 inch figure at 300 dpi is 1200 × 900 px), bbox_inches="tight" to trim white space, and .svg or .pdf for a vector file that stays sharp at any size (step 12, practice 4).'),
+  card('11. How do you make a chart say its point?', 'Add a reference line (axhline for a target, axvline for an event), annotate the key number with an arrow, set limits to the interesting range and use constrained layout so nothing overlaps. The loss chart marked best epoch 14 at loss 0.40 (step 13).'),
+  card('12. Which chart for which job?', 'Sorted horizontal bars for rankings with long labels, error bars for scores with uncertainty, box or violin plots for distributions by group, lines for anything over time, and rarely a pie (step 14).'),
+  card('13. How do you plot ROC and precision-recall curves?', 'RocCurveDisplay.from_predictions and PrecisionRecallDisplay.from_predictions, passing the same ax for each model so they share one chart. Logistic regression reached AUC 0.995 against 0.938 for a small tree; use PR curves when positives are rare (step 15).'),
 ];
 
 const MP_PRACTICE_CARDS = [
@@ -340,7 +432,10 @@ const MP_PRACTICE_CARDS = [
   card('3. Grouped bars', 'Draw precision and recall side by side for 3 classes, using x − width / 2 and x + width / 2 with width 0.35. Print the centre of every bar.'),
   card('4. Print size', 'Save a 4 × 3 inch figure at 300 dpi without trimming, read it back with plt.imread and print its height and width in pixels.'),
   card('5. Open figures', 'Make 25 figures in a loop without closing them and count the open ones with plt.get_fignums(). Then close them all and count again.'),
-  card('6. Say it out loud', 'Explain to a junior developer how a train and validation loss chart tells you when to stop training, and what you would do if the validation curve rose from the very first epoch.', 'keep'),
+  card('6. Sorted horizontal bars', 'Plot the importances {age: 0.05, income: 0.31, tenure: 0.17, plan: 0.09} as horizontal bars with the largest on top, and read back the label order.'),
+  card('7. Point at the best epoch', 'Plot the losses [0.9, 0.6, 0.45, 0.41, 0.43, 0.5] and annotate the lowest one with an arrow. Read back the point the arrow targets.'),
+  card('8. One y scale', 'Make two side-by-side charts that must be compared, with lines [0.2, 0.9] and [0.4, 0.6], and check both share the same y limits.'),
+  card('9. Say it out loud', 'Explain to a junior developer how a train and validation loss chart tells you when to stop training, and what you would do if the validation curve rose from the very first epoch.', 'keep'),
 ];
 
 // ---------------------------------------------------------------- lesson
@@ -784,8 +879,107 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Annotate & style',
+    title: 'Point at what matters: lines, arrows, text, limits and a style',
+    kind: 'Toolkit',
+    body: [
+      'A chart should say its point without a speaker. <code>ax.axhline</code> and <code>ax.axvline</code> draw reference lines across the whole plot (a 0.5 target, the best epoch); <code>ax.annotate</code> puts a label with an arrow at an exact point (“best epoch 14, loss 0.40”); <code>ax.text</code> writes a note anywhere.',
+      '<code>ax.set(xlim=…, ylim=…, xlabel=…, title=…)</code> sets several properties in one call, and <code>set_xticks</code> chooses which ticks appear. <code>layout="constrained"</code> in <code>plt.subplots</code> keeps titles and labels from overlapping, like tight_layout but done for you.',
+      '<code>plt.style.use("seaborn-v0_8-whitegrid")</code> changes colours, grid and fonts for every chart after it; <code>plt.style.use("default")</code> switches back. Keep one style across a report so charts look like a set.',
+    ],
+    example: { title: 'Make the point obvious', steps: [
+      'Target or baseline: ax.axhline(value, linestyle="--").',
+      'The moment something happened: ax.axvline(x).',
+      'The one number to remember: ax.annotate with an arrow.',
+      'Zoom to the interesting range: set ylim.',
+    ] },
+    note: { title: 'In AI', text: 'Mark the chosen epoch on training curves, the accuracy of the current model as a baseline line, and the deploy date on monitoring charts. Reviewers read the annotations first.' },
+    plain: [
+      { term: 'axhline / axvline', means: 'A horizontal or vertical line across the whole axes.', everyday: 'A ruler line marking the pass mark.', ai: 'Baselines and chosen epochs.' },
+      { term: 'annotate', means: 'Text with an optional arrow pointing at a data point.', everyday: 'A sticky note with an arrow on a map.', ai: 'Best epoch, anomalies.' },
+      { term: 'constrained layout', means: 'Automatic spacing so labels never overlap.', everyday: 'A layout tool that keeps captions apart.', ai: 'Clean multi-plot reports.' },
+    ],
+    lines: linesOf('annotate'),
+    facts: [
+      { label: 'Best epoch', value: '14', hot: true },
+      { label: 'Lowest loss', value: '0.404' },
+      { label: 'x range', value: '0 to 21' },
+      { label: 'Lines drawn', value: '3' },
+    ],
+    view: () => row(
+      col(codeBox(PY_ANNOT, 'python', 'annotate.py'), output(OUT_ANNOT, { title: 'Output', tone: () => 'keep' })),
+      chart('annotate.png', 'Validation loss falling then rising, a dashed target line at 0.5, a dotted red line at epoch 14 and an arrow labelled best epoch 14, loss 0.40', 460),
+    ),
+  },
+  {
+    label: 'More charts',
+    title: 'Horizontal bars, error bars and box plots',
+    kind: 'Toolkit',
+    body: [
+      '<code>ax.barh</code> draws horizontal bars, the right choice when labels are long (feature names). Sort the values first so the largest is on top. <code>ax.errorbar</code> draws a mean with a whisker, such as cross-validated accuracy ± one standard deviation per model: the tree’s whisker shows it is both worse and less stable.',
+      '<code>ax.boxplot</code> summarises a distribution per group: the box is the middle half, the line the median, the whiskers the usual range and the dots the outliers. Word counts per ticket type had medians 11.7, 19.7 and 8.2: billing tickets are longest and most varied.',
+      'Pie charts are hard to read beyond 2 or 3 slices, because people compare angles badly; a sorted bar chart says the same thing more clearly. For many distributions side by side, <code>violinplot</code> shows the full shape.',
+    ],
+    example: { title: 'Pick the chart', steps: [
+      'Ranking with long names: sorted barh.',
+      'Scores with uncertainty: errorbar or fill_between.',
+      'Compare distributions across groups: boxplot or violinplot.',
+      'Share of a whole: a sorted bar, rarely a pie.',
+    ] },
+    note: { title: 'In AI', text: 'Feature importance is almost always a sorted horizontal bar chart, model comparisons need error bars from cross-validation, and box plots of text length or latency per class find data problems fast.' },
+    plain: [
+      { term: 'barh', means: 'A bar chart with bars going sideways.', everyday: 'A league table with long team names.', ai: 'Feature importances.' },
+      { term: 'error bar', means: 'A whisker showing spread or uncertainty around a value.', everyday: '“About 20 minutes, give or take 5.”', ai: 'CV mean ± std.' },
+      { term: 'box plot', means: 'Median, middle half, range and outliers in one shape.', everyday: 'A summary of class marks at a glance.', ai: 'Lengths, latencies per group.' },
+    ],
+    lines: linesOf('morecharts'),
+    facts: [
+      { label: 'Bars', value: '5, sorted' },
+      { label: 'Tree accuracy', value: '0.926 ± 0.021' },
+      { label: 'Median words, billing', value: '19.7', hot: true },
+      { label: 'Pie charts', value: 'rarely' },
+    ],
+    view: () => col(
+      chart('more-charts.png', 'Three charts: sorted horizontal bars of feature importance, accuracy dots with error bars for four models, and box plots of words per ticket for bug, billing and question', 760),
+      row(codeBox(PY_MORE, 'python', 'more_charts.py'), output(OUT_MORE, { title: 'Output', tone: () => 'keep' })),
+    ),
+  },
+  {
+    label: 'ROC & PR',
+    title: 'Evaluation plots in one line: ROC and precision-recall curves',
+    kind: 'Toolkit',
+    body: [
+      'scikit-learn draws its own evaluation charts on a Matplotlib Axes. <code>RocCurveDisplay.from_predictions(y_true, scores, ax=ax)</code> plots the ROC curve with its AUC, and <code>PrecisionRecallDisplay</code> plots precision against recall with the average precision (AP). Pass the same ax to draw several models on one chart.',
+      'On the breast-cancer test set, logistic regression scored AUC 0.995 and AP 0.997; a depth-3 tree scored 0.938 and 0.954. The ROC chart adds a dashed diagonal for chance, so you can see how far above guessing each model is.',
+      'Use the precision-recall curve when the positive class is rare, because ROC can look good even when most positive predictions are wrong. ConfusionMatrixDisplay (step 11 shows the imshow version) works the same way.',
+    ],
+    example: { title: 'Reading the curves', steps: [
+      'ROC: the closer to the top-left corner, the better.',
+      'AUC 0.5 is chance, 1.0 is perfect ranking.',
+      'PR: the closer to the top-right corner, the better.',
+      'Choose a threshold where the curve meets your precision or recall target.',
+    ] },
+    note: { title: 'In practice', text: 'Put a model and its baseline on the same axes, add the chance line, and keep the legend with the AUC or AP values. One chart like this answers most “is the new model better?” questions.' },
+    plain: [
+      { term: 'ROC curve', means: 'True positive rate against false positive rate at every threshold.', everyday: 'Catching more thieves vs stopping more innocent shoppers.', ai: 'AUC 0.995.' },
+      { term: 'precision-recall curve', means: 'Precision against recall at every threshold.', everyday: 'How many alarms are real vs how many fires you catch.', ai: 'Rare positives.' },
+      { term: 'average precision', means: 'Area under the precision-recall curve.', everyday: 'One grade for the whole curve.', ai: 'AP 0.997.' },
+    ],
+    lines: linesOf('rocpr'),
+    facts: [
+      { label: 'Logistic AUC', value: '0.995', hot: true },
+      { label: 'Logistic AP', value: '0.997' },
+      { label: 'Tree AUC', value: '0.938' },
+      { label: 'Tree AP', value: '0.954' },
+    ],
+    view: () => col(
+      chart('roc-pr.png', 'Left: ROC curves, logistic regression hugging the top-left corner and a depth-3 tree below it, with a dashed chance line. Right: precision-recall curves, logistic near 1.0 everywhere and the tree lower', 640),
+      row(codeBox(PY_ROCPR, 'python', 'roc_pr.py'), output(OUT_ROCPR, { title: 'Output', tone: (i) => (i === 0 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about charts',
+    title: 'Thirteen questions interviewers ask about charts',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose chart or output proves it.',
@@ -798,11 +992,11 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'Check the axes before you read the shape. A y axis that starts at 0.8 instead of 0 makes a small gain look huge, and a log axis makes a steep rise look gentle.' },
-    view: () => row(col(...MP_QA.slice(0, 5)), col(...MP_QA.slice(5))),
+    view: () => row(col(...MP_QA.slice(0, 7)), col(...MP_QA.slice(7))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
       'Do each exercise in your own editor before you look at the output. The answers were printed by running the solutions (the last part of the code panel) with matplotlib 3.11 and NumPy 2.5 on Python 3.13. They print numbers read back from the chart objects, so you can check your chart without seeing it.',
@@ -811,7 +1005,7 @@ export const lesson: Lesson = {
     example: { title: 'How to practise each one', steps: [
       'Sketch the chart on paper before you run anything.',
       'Write the code without looking at the solution.',
-      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Compare with the output lines for that exercise (they start P1 … P8).',
       'Change one thing, like the dpi or the bar width, and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Rebuild the confusion matrix from step 11 with each row divided by its total, so each cell shows a share of that true class, and colour it from 0 to 1. Which class does the model confuse most?' },
