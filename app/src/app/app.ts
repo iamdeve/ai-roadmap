@@ -5,6 +5,7 @@ import { createStage } from '../engine';
 import { esc } from '../engine/measure';
 import { type Lesson, allLessons, getLesson, isWritten, locate, roadmap, totalLessons } from '../course';
 import { highlightLine } from './highlight';
+import { hideInterview, hidePractice } from './reveal';
 
 const DONE_KEY = 'airoadmap:done';
 const THEME_KEY = 'airoadmap:theme';
@@ -145,7 +146,16 @@ export function mountApp(root: HTMLElement) {
     if (s.view) {
       $('.stage-host').hidden = true;
       view.hidden = false;
-      view.innerHTML = `<div class="dv">${s.view()}</div>`;
+      let html = s.view();
+      if (s.kind === 'Interview') html = hideInterview(html);
+      if (s.kind === 'Practice') html = hidePractice(html, at.ref.id);
+      view.innerHTML = `<div class="dv">${html}</div>`;
+      if (s.kind === 'Practice') {
+        // Columns with no exercise cards hold the worked solutions: hide them too.
+        view.querySelectorAll<HTMLElement>('.dv-row > .dv-col').forEach((c) => {
+          if (!c.querySelector('.callout') && !c.closest('.sol-all')) { c.classList.add('sol-all'); c.hidden = true; }
+        });
+      }
       view.scrollTop = 0;
     } else {
       view.hidden = true;
@@ -174,7 +184,12 @@ export function mountApp(root: HTMLElement) {
 
     // Code lines
     const hot = new Set(s.lines ?? []);
-    root.querySelectorAll<HTMLElement>('.code .ln').forEach((el, i) => el.classList.toggle('is-hot', hot.has(i + 1)));
+    const mask = s.kind === 'Practice';
+    root.querySelectorAll<HTMLElement>('.code .ln').forEach((el, i) => {
+      el.classList.toggle('is-hot', hot.has(i + 1));
+      // The practice solutions in the code panel stay blurred until revealed.
+      el.classList.toggle('is-masked', mask && hot.has(i + 1));
+    });
     const first = root.querySelector<HTMLElement>('.code .ln.is-hot');
     if (first) {
       const box = $('.code');
@@ -237,6 +252,34 @@ export function mountApp(root: HTMLElement) {
     }
   }
 
+  // ------------------------------------------------------------ hidden answers
+  function setOpen(b: HTMLButtonElement, on: boolean) {
+    b.setAttribute('aria-expanded', String(on));
+    b.textContent = on ? (b.dataset.show ?? '').replace(/^Show/, 'Hide') : b.dataset.show ?? '';
+  }
+
+  function reveal(b: HTMLButtonElement) {
+    const body = b.nextElementSibling as HTMLElement | null;
+    if (!body?.classList.contains('reveal-body')) return;
+    const on = body.hasAttribute('hidden');
+    body.hidden = !on;
+    setOpen(b, on);
+  }
+
+  function revealAll(b: HTMLButtonElement) {
+    const on = b.getAttribute('aria-expanded') !== 'true';
+    setOpen(b, on);
+    const view = $('.view-host');
+    view.querySelectorAll<HTMLElement>('.sol-all').forEach((el) => { el.hidden = !on; });
+    view.querySelectorAll<HTMLButtonElement>('.reveal-btn[data-act="reveal"]').forEach((x) => {
+      const body = x.nextElementSibling as HTMLElement | null;
+      if (body?.classList.contains('reveal-body')) { body.hidden = !on; setOpen(x, on); }
+    });
+    if (current?.lesson.steps[current.step].kind === 'Practice') {
+      root.querySelectorAll<HTMLElement>('.code .ln.is-hot').forEach((el) => el.classList.toggle('is-masked', !on));
+    }
+  }
+
   function menu(on: boolean) {
     root.classList.toggle('menu-open', on);
   }
@@ -257,6 +300,8 @@ export function mountApp(root: HTMLElement) {
       case 'theme': return setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
       case 'menu': return menu(!root.classList.contains('menu-open'));
       case 'menu-close': return menu(false);
+      case 'reveal': return reveal(act);
+      case 'reveal-all': return revealAll(act);
     }
   });
 

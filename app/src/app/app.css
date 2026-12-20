@@ -386,3 +386,22 @@ svg.ref-arr { width: 48px; height: auto; flex: none; fill: none; stroke: var(--i
 .plain dd span { padding-top: 2px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--teal); }
 .plain dd:last-child span { color: var(--brand); }
 .plane .pp.t-b { fill: var(--ink-3); }
+
+/* Hidden answers: interview answers and practice solutions open on a button. */
+.reveal-bar { display: flex; justify-content: flex-end; margin: 0; }
+.reveal-btn { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0; padding: 4px 11px; border-radius: 999px; font: 600 12px var(--font); color: var(--brand); background: var(--panel); border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent); cursor: pointer; }
+.reveal-btn::before { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); transition: transform .2s; }
+.reveal-btn[aria-expanded="true"]::before { transform: rotate(225deg) translate(-2px, -2px); }
+.reveal-btn:hover { background: var(--brand-soft); }
+.reveal-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.reveal-bar .reveal-btn { margin: 0; color: #fff; background: var(--brand); border-color: var(--brand); }
+.reveal-bar .reveal-btn:hover { filter: brightness(1.08); }
+.callout .reveal-btn { display: flex; width: max-content; }
+.reveal-body[hidden], .sol-all[hidden] { display: none !important; }
+.reveal-body.sol { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px dashed color-mix(in srgb, var(--brand) 35%, transparent); }
+.sol-h { display: block; margin: 6px 0 3px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+.sol-txt { display: block; }
+.sol-out, .sol-code { display: block; padding: 7px 10px; border-radius: 8px; background: var(--code-bg); color: var(--code-ink); font: 12.5px/1.55 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre; overflow-x: auto; max-width: 100%; }
+.sol-out .sol-ln { display: block; }
+.sol-out .t-keep { color: #5fe0c4; } .sol-out .t-hot { color: #fff; } .sol-out .t-drop, .sol-out .t-null { color: #ff8fae; }
+.code .ln.is-masked { filter: blur(5px); user-select: none; }
