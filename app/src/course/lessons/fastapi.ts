@@ -10,7 +10,11 @@
 // (Python 3.13). Most parts use TestClient; steps 5 and 10 start real Uvicorn
 // servers on localhost. FakeLLM stands in for a model or an LLM SDK client.
 // Defaults are from FastAPI's docs (December 2026). Every output below was
-// printed by running the code. Snippets share a session.
+// printed by running the code. Snippets share a session.//
+// Added in December 2026 after a gap check: a toolkit step (UploadFile and
+// Form, Path validation, BackgroundTasks, an HTTPBearer dependency) and
+// practice 6 to 8, run with FastAPI 0.168 and its TestClient.
+
 import { lineOf } from '../lines';
 import type { Lesson } from '../types';
 import { callout, code as codeBox, col, output, row, table, type Tone } from '../views';
@@ -421,14 +425,68 @@ print(f'P4 at most {50 / 2:.0f} requests per second: the provider limit, not the
 # P5. Status codes: pick one for each case
 cases = {'body fails validation': 422, 'no API key': 401, 'key valid, wrong seller': 403,
          'sku not found': 404, 'too many requests': 429, 'LLM timed out': 504, 'created': 201}
-print('P5', cases)`;
+print('P5', cases)
+
+# P6. 40 PDF uploads a minute, 2 MB each, kept 30 days: storage needed
+print("P6 %.1f GB" % (40 * 60 * 24 * 30 * 2 / 1000))
+
+# P7. which status code? wrong file type, missing token, item id 0 when ids start at 1
+print("P7", {"wrong file type": 415, "missing or bad token": 401, "id out of range": 422})
+
+# P8. a background task takes 3 s; the request itself 0.2 s. What does the user wait?
+print("P8 %.1f s (the task runs after the response is sent)" % 0.2)`;
 const FAPI_OUT_PRACTICE = String.raw`P1 batches 3, about 1.5s for the last one
 P2 about 5.0s (one after another); with async I/O about 0.5s
 P3 [200, 200, 200, 429, 200, 200]
 P4 at most 25 requests per second: the provider limit, not the workers, is the ceiling
-P5 {'body fails validation': 422, 'no API key': 401, 'key valid, wrong seller': 403, 'sku not found': 404, 'too many requests': 429, 'LLM timed out': 504, 'created': 201}`;
+P5 {'body fails validation': 422, 'no API key': 401, 'key valid, wrong seller': 403, 'sku not found': 404, 'too many requests': 429, 'LLM timed out': 504, 'created': 201}
+P6 3456.0 GB
+P7 {'wrong file type': 415, 'missing or bad token': 401, 'id out of range': 422}
+P8 0.2 s (the task runs after the response is sent)`;
 
 // ---------------------------------------------------------------- code panel
+// toolkit additions, December 2026 (see the header)
+const PY_UPLOAD = String.raw`from typing import Annotated
+from fastapi import FastAPI, UploadFile, File, Form, Path, BackgroundTasks, Depends, HTTPException
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.testclient import TestClient
+app2 = FastAPI()
+JOBS = []
+bearer = HTTPBearer()
+def user(cred: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]):
+    if cred.credentials != 'demo-' + 'token':                  # a real app verifies a signed token (14 Authentication)
+        raise HTTPException(status_code=401, detail='bad token')
+    return 'ayesha'
+def index_file(name: str, size: int):
+    JOBS.append(f'indexed {name} ({size} bytes)')             # runs after the response is sent
+@app2.post('/docs/{collection}')
+async def upload(collection: Annotated[str, Path(pattern='^[a-z-]{3,20}$')],
+                 file: UploadFile, tags: Annotated[str, Form()] = '',
+                 bg: BackgroundTasks = None, who: str = Depends(user)):
+    data = await file.read()
+    if file.content_type not in ('text/plain', 'application/pdf'):
+        raise HTTPException(status_code=415, detail='only text or PDF')
+    bg.add_task(index_file, file.filename, len(data))
+    return {'collection': collection, 'file': file.filename, 'bytes': len(data), 'tags': tags.split(','), 'by': who}
+@app2.get('/items/{item_id}')
+def item(item_id: Annotated[int, Path(ge=1, le=1000)]):
+    return {'id': item_id}
+c = TestClient(app2)
+ok = {'Authorization': 'Bearer demo-' + 'token'}
+r = c.post('/docs/hr-policies', headers=ok, files={'file': ('leave.txt', b'Annual leave is 24 days.', 'text/plain')}, data={'tags': 'hr,leave'})
+print(r.status_code, r.json()); print(JOBS)
+print(c.post('/docs/hr-policies', headers=ok, files={'file': ('x.exe', b'MZ', 'application/octet-stream')}).status_code)
+print(c.post('/docs/HR!', headers=ok, files={'file': ('a.txt', b'a', 'text/plain')}).status_code)
+print(c.post('/docs/hr-policies', files={'file': ('a.txt', b'a', 'text/plain')}).status_code,
+      c.post('/docs/hr-policies', headers={'Authorization': 'Bearer wrong'}, files={'file': ('a.txt', b'a', 'text/plain')}).status_code)
+print(c.get('/items/7').json(), c.get('/items/0').status_code, c.get('/items/abc').status_code)`;
+const OUT_UPLOAD = String.raw`200 {'collection': 'hr-policies', 'file': 'leave.txt', 'bytes': 24, 'tags': ['hr', 'leave'], 'by': 'ayesha'}
+['indexed leave.txt (24 bytes)']
+415
+422
+401 401
+{'id': 7} 422 422`;
+
 const PARTS = [
   ['routes and parameters', PY_ROUTES],
   ['request bodies with Pydantic', PY_BODIES],
@@ -440,6 +498,7 @@ const PARTS = [
   ['streaming tokens', PY_STREAM],
   ['middleware, CORS and body limits', PY_MIDDLEWARE],
   ['routers, tests and workers', PY_DEPLOY],
+  ['uploads, path rules, background tasks, a token check', PY_UPLOAD],
   ['practice: solutions', FAPI_PY_PRACTICE],
 ];
 const code = PARTS.map(([t, src], i) => `# ${i + 1}. ${t}\n${src}`).join('\n\n');
@@ -466,6 +525,8 @@ const FAPI_QA = [
   card('8. How do you make an endpoint that calls an LLM reliable?', 'Put a timeout around the call (asyncio.wait_for) and return 504 with a clear message instead of hanging; we returned after 1.0s for a 3s call (step 7). Limit requests per API key and return 429 with Retry-After. Add retries with backoff for 429 and 5xx from the provider, validate inputs with limits like max_tokens, cap the body size (413), and log tokens and latency per request.'),
   card('9. How do you stream LLM tokens to a browser?', 'Return a StreamingResponse from an async generator, or use Server-Sent Events: response_class=EventSourceResponse and yield ServerSentEvent items with event, data and id (step 8). The first piece arrived after 0.06s while the full answer took 0.27s, which is what makes chat feel fast. SSE works with the browser EventSource or a fetch reader; WebSockets are for two-way traffic.'),
   card('10. How do you structure, test and deploy a FastAPI app?', 'Split routes into APIRouters with prefixes and tags (like express.Router), add middleware for request ids and timing, and CORSMiddleware listing your frontend origins (steps 9 and 10). Test with TestClient and dependency overrides. Run with Uvicorn (or fastapi run) behind a reverse proxy; use --workers or several containers to use more CPU cores, since each worker is a separate process with its own memory and model copy.'),
+  card('11. How do you accept file uploads in FastAPI?', 'Declare an UploadFile parameter, with extra fields as Form(); the client sends multipart form data and python-multipart parses it. Check content type and size and reject with 415 or 413; stream big files instead of reading them whole (step 11).'),
+  card('12. BackgroundTasks or a job queue?', 'BackgroundTasks run in the same process after the response, fine for quick, losable work such as a log line or small index update. Anything slow, heavy or that must survive a restart goes to a queue like Celery or RQ with retries (step 11, 14 Background Jobs).'),
 ];
 
 const FAPI_PRACTICE_CARDS = [
@@ -474,6 +535,9 @@ const FAPI_PRACTICE_CARDS = [
   card('P3. Rate limit', 'A sliding-window limit allows 3 requests per second. Requests come at 0.0, 0.2, 0.4, 0.6, 1.1 and 1.3 seconds. Which get 200 and which 429?'),
   card('P4. Throughput', 'You run 4 Uvicorn workers. Each request waits 2 seconds on an LLM provider that allows 50 calls at once. What is the most requests per second you can serve?'),
   card('P5. Status codes', 'Pick a status code for: body fails validation, no API key, valid key but another seller’s data, sku not found, too many requests, LLM timed out, created.'),
+  card('P6. Upload storage', '40 PDF uploads a minute, 2 MB each, kept for 30 days. How much storage do you need?'),
+  card('P7. Status codes', 'Which status code for: a wrong file type, a missing or bad token, and an item id of 0 when ids start at 1?'),
+  card('P8. Waiting time', 'A request takes 0.2 s and adds a background task that takes 3 s. How long does the user wait?'),
   card('Say it out loud', 'In one minute: “Design a FastAPI service that your React shop calls to answer product questions with an LLM.”', 'keep'),
 ];
 
@@ -837,8 +901,42 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Uploads & checks',
+    title: 'File uploads, path rules, background tasks and a token check',
+    kind: 'Toolkit',
+    body: [
+      'Upload endpoints take files as <code>UploadFile</code> and extra fields with <code>Form()</code>, sent as multipart form data (they need the python-multipart package). The endpoint read leave.txt (24 bytes) with the tags hr and leave, checked the content type, and refused an .exe with <strong>415</strong> Unsupported Media Type.',
+      '<code>Path(pattern=…)</code> and <code>Path(ge=1, le=1000)</code> validate path parameters the same way Field validates bodies: “HR!” as a collection name, item 0 and item “abc” all returned <strong>422</strong> before any of your code ran.',
+      '<code>BackgroundTasks</code> runs small work after the response is sent, here indexing the file, so the user does not wait. Heavy or retryable work belongs in a queue (14 Background Jobs). <code>HTTPBearer</code> as a dependency reads the Authorization header; a missing or wrong token returned <strong>401</strong> (14 Authentication verifies real signed tokens).',
+    ],
+    example: { title: 'An upload endpoint for a RAG app', steps: [
+      'Check the token with a dependency.',
+      'Validate the collection name with Path(pattern=…).',
+      'Check type and size, reject with 415 or 413.',
+      'Save the file, queue the indexing, return 200 or 202.',
+    ] },
+    note: { title: 'Watch out', text: 'await file.read() loads the whole file into memory. For large files, stream it to disk or object storage in chunks, and set a size limit at the proxy as well as in the app.' },
+    plain: [
+      { term: 'multipart form data', means: 'The request format browsers use to send files with fields.', everyday: 'A parcel with a packing slip.', ai: 'Document uploads.' },
+      { term: 'BackgroundTasks', means: 'Functions FastAPI runs after sending the response.', everyday: 'Washing up after the guests have eaten.', ai: 'Light indexing, logging.' },
+      { term: 'HTTPBearer', means: 'A dependency that reads “Authorization: Bearer token”.', everyday: 'A guard checking the badge.', ai: 'API keys, JWTs.' },
+    ],
+    lines: part(11),
+    facts: [
+      { label: 'Upload', value: '200, 24 bytes' },
+      { label: 'Wrong type', value: '415' },
+      { label: 'Bad path value', value: '422', hot: true },
+      { label: 'No or bad token', value: '401' },
+    ],
+    view: () => row(
+      table({ title: 'requests', cols: ['status'], lead: (i) => ['leave.txt with token', 'x.exe', 'collection HR!', 'no token / wrong token', 'item 7', 'item 0 / abc'][i],
+        rows: [['200'], ['415'], ['422'], ['401 / 401'], ['200'], ['422 / 422']], rowTone: (i) => (i === 0 || i === 4 ? 'keep' : 'drop') }),
+      col(codeBox(PY_UPLOAD, 'python', 'uploads.py'), output(OUT_UPLOAD, { title: 'Output', tone: (i) => (i < 2 ? 'keep' : 'drop') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about FastAPI',
+    title: 'Twelve questions interviewers ask about FastAPI',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
@@ -851,24 +949,24 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'For an applied role, describe an AI endpoint you would ship: the Pydantic input model and its limits, the response model, API key and rate-limit dependencies, an async LLM client created in lifespan, timeouts and retries, SSE streaming, CORS for your frontend, tests with overrides, and how many workers you run.' },
-    view: () => row(col(...FAPI_QA.slice(0, 5)), col(...FAPI_QA.slice(5))),
+    view: () => row(col(...FAPI_QA.slice(0, 6)), col(...FAPI_QA.slice(6))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
-      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (part 11 of the code panel), which import only math.',
-      'Exercise 1 is the thread pool; 2 is blocking in async; 3 is a rate limit; 4 is throughput; 5 is status codes.',
+      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (part 12 of the code panel), which import only math.',
+      'Exercise 1 is the thread pool; 2 is blocking in async; 3 is a rate limit; 4 is throughput; 5 is status codes; 6 is upload storage; 7 is more status codes; 8 is background tasks.',
     ],
     example: { title: 'How to practise each one', steps: [
       'Predict the output before you run your code.',
       'Write the code without looking at the solution.',
-      'Compare with the P1 to P5 lines.',
+      'Compare with the P1 to P8 lines.',
       'Change one number or row and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Build a small FastAPI service for your shop: POST /v1/ask with a Pydantic model and limits, an API key dependency, a rate limit, an async LLM client (or a fake one) created in lifespan, a timeout that returns 504, an SSE streaming version, CORS for your React app, and pytest tests with dependency overrides. Then call it from a React page and show the tokens as they arrive.' },
-    lines: part(11),
+    lines: part(12),
     view: () => row(
       col(...FAPI_PRACTICE_CARDS),
       col(
