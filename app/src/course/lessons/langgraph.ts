@@ -10,7 +10,11 @@
 // not typed). The LangGraph code is real; small Python functions stand in
 // for model calls and outside services, and their failure rates and the
 // shop data are made up (marked there). Timings come from one run and will
-// differ on your machine. Snippets share a session.
+// differ on your machine. Snippets share a session.//
+// Added in December 2026 after a gap check: a toolkit step (MessagesState,
+// ToolNode, tools_condition) and practice 6 to 8, run with the same versions
+// and a scripted fake chat model.
+
 import { lineOf } from '../lines';
 import type { Lesson } from '../types';
 import { callout, code as codeBox, col, output, row, table, type Tone } from '../views';
@@ -301,14 +305,64 @@ print(f'P3 checkpoints: {per_turn} per turn, {5 * per_turn} after 5 turns')
 print(f'P4 at most 8 at once {-(-300 // 8) * 2} s; one at a time {300 * 2} s')
 
 # P5. An API fails 50% of the time; the node retries up to 4 tries
-print(f'P5 success {1 - 0.5 ** 4:.2%}; average API calls per job {sum(0.5 ** k for k in range(4)):.3f}')`;
+print(f'P5 success {1 - 0.5 ** 4:.2%}; average API calls per job {sum(0.5 ** k for k in range(4)):.3f}')
+
+# P6. a question needs 3 tool rounds; each model call takes 1.5 s and each round's tools run in parallel in 0.4 s. Total time?
+print("P6 %.1f s (%d model calls, %d tool rounds)" % (4 * 1.5 + 3 * 0.4, 4, 3))
+
+# P7. recursion_limit is 10 and each agent round is 2 steps (agent, tools). How many tool rounds fit before the limit, with a final answer step?
+print("P7", (10 - 1) // 2, "tool rounds")
+
+# P8. messages after 2 tool rounds with 2 calls each: 1 question + rounds x (1 AI + 2 tool) + 1 final answer
+print("P8", 1 + 2 * (1 + 2) + 1, "messages")`;
 const LGR_OUT_PRACTICE = String.raw`P1 notes after the step: 4 items; without a reducer: an error (one value per step)
 P2 average tries 2.5; more than 4 tries 13.0%
 P3 checkpoints: 5 per turn, 25 after 5 turns
 P4 at most 8 at once 76 s; one at a time 600 s
-P5 success 93.75%; average API calls per job 1.875`;
+P5 success 93.75%; average API calls per job 1.875
+P6 7.2 s (4 model calls, 3 tool rounds)
+P7 4 tool rounds
+P8 8 messages`;
 
 // ---------------------------------------------------------------- code panel
+// toolkit additions, December 2026 (see the header)
+const PY_PREBUILT = String.raw`from langchain_core.language_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.tools import tool
+from langgraph.graph import StateGraph, MessagesState, START
+from langgraph.prebuilt import ToolNode, tools_condition
+@tool
+def stock(item: str) -> int:
+    """How many of an item are in stock."""
+    return {'lawn suit': 3, 'desi ghee': 0}.get(item, 0)
+@tool
+def delivery_days(city: str) -> int:
+    """Delivery time in days to a city."""
+    return {'Multan': 2, 'Lahore': 1}.get(city, 5)
+model = GenericFakeChatModel(messages=iter([                       # scripted: a real model would choose these calls
+    AIMessage(content='', tool_calls=[{'name': 'stock', 'args': {'item': 'lawn suit'}, 'id': 'c1'},
+                                      {'name': 'delivery_days', 'args': {'city': 'Multan'}, 'id': 'c2'}]),
+    AIMessage(content='Yes: 3 lawn suits in stock, delivery to Multan in 2 days.')]))
+def agent(state: MessagesState):
+    return {'messages': [model.invoke(state['messages'])]}
+g = StateGraph(MessagesState)
+g.add_node('agent', agent)
+g.add_node('tools', ToolNode([stock, delivery_days]))        # runs every tool call in the last AI message
+g.add_edge(START, 'agent')
+g.add_conditional_edges('agent', tools_condition)             # tool calls -> 'tools', otherwise -> END
+g.add_edge('tools', 'agent')
+app = g.compile()
+out = app.invoke({'messages': [HumanMessage('Is the lawn suit in stock, and how fast to Multan?')]})
+for m in out['messages']:
+    print('%-5s %s' % (m.type, m.content if m.content else [(c['name'], c['args']) for c in m.tool_calls]))
+print('nodes:', [n for n in app.get_graph().nodes])`;
+const OUT_PREBUILT = String.raw`human Is the lawn suit in stock, and how fast to Multan?
+ai    [('stock', {'item': 'lawn suit'}), ('delivery_days', {'city': 'Multan'})]
+tool  3
+tool  2
+ai    Yes: 3 lawn suits in stock, delivery to Multan in 2 days.
+nodes: ['__start__', 'agent', 'tools', '__end__']`;
+
 const PARTS = [
   ['a graph', PY_GRAPH],
   ['reducers', PY_REDUCE],
@@ -320,6 +374,7 @@ const PARTS = [
   ['streaming', PY_STREAM],
   ['handoffs and subgraphs', PY_HAND],
   ['retry, cache and path tests', PY_PROD],
+  ['the prebuilt tool loop', PY_PREBUILT],
   ['practice: solutions', LGR_PY_PRACTICE],
 ];
 const code = PARTS.map(([t, src], i) => `# ${i + 1}. ${t}\n${src}`).join('\n\n');
@@ -346,6 +401,8 @@ const LGR_QA = [
   card('8. What is Send, and when do you use it?', 'Send creates one task per item at run time, so you can fan out over a list whose length you only know when the run starts (map-reduce). Each task gets its own small input, and a reducer collects the results. Step 7 scored 6 reviews in parallel and combined them; max_concurrency caps how many run at once.'),
   card('9. How do you build multi-agent systems with LangGraph?', 'Each agent can be a node or a subgraph. A node can return Command(goto=..., update=...) to hand off to another node, and a compiled graph can be called inside a node, passing only the keys it needs. In step 9 a front desk sent price questions to sales and refund questions to a support subgraph. Keep the shared state small and clear.'),
   card('10. What do you set before running a graph in production?', 'A database checkpointer; a retry policy on flaky nodes (step 10: 49.5% booked without retries, 92.0% with up to 4 tries, at the cost of more API calls); a cache policy on slow, repeatable nodes (0.20 s, then 0.001 s); recursion limits; streaming for the UI (updates, values, messages or custom events, step 8); tracing; and path tests with stand-in nodes or models.'),
+  card('11. How do you build a tool-calling agent in LangGraph by hand?', 'A MessagesState graph with an agent node that calls the model, a ToolNode that runs the requested tools, tools_condition to route to tools or END, and an edge from tools back to the agent. It is what create_agent builds; write it yourself to add approval or checking nodes (step 11).'),
+  card('12. How do you stop an agent looping on tools?', 'Set recursion_limit on the run, cap tool calls with middleware or a counter in state, give tools clear descriptions, and return useful error text from tools so the model can recover instead of retrying blindly (step 11, practice 7).'),
 ];
 
 const LGR_PRACTICE_CARDS = [
@@ -354,6 +411,9 @@ const LGR_PRACTICE_CARDS = [
   card('P3. Checkpoints', 'A straight graph of 3 nodes saves one checkpoint for the input, one for the start and one per node. How many checkpoints does a thread have after 5 turns?'),
   card('P4. Send', 'Send fans out 300 reviews that take 2 s each. How long with at most 8 at once, and one at a time?'),
   card('P5. Retries', 'An API fails 50% of the time, independently. The node retries up to 4 tries in all. What is the chance of success, and the average number of API calls per job?'),
+  card('P6. Agent latency', 'A question needs 3 tool rounds. Each model call takes 1.5 s and each round’s tools run in parallel in 0.4 s. How long does the answer take?'),
+  card('P7. Recursion limit', 'recursion_limit is 10 and each round uses 2 steps (agent, tools), plus 1 final agent step. How many tool rounds fit?'),
+  card('P8. Count messages', 'Two tool rounds with 2 tool calls each. How many messages does the state hold at the end?'),
   card('Say it out loud', 'In one minute: “Our chatbot forgets things, crashes halfway through orders and needs a manager to approve refunds. How would you build it with LangGraph?”', 'keep'),
 ];
 
@@ -708,8 +768,42 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Prebuilt tools',
+    title: 'The prebuilt agent loop: MessagesState, ToolNode and tools_condition',
+    kind: 'Toolkit',
+    body: [
+      'Most agent graphs share one shape, so LangGraph ships the parts. <code>MessagesState</code> is a state with a messages list that appends; <code>ToolNode([stock, delivery_days])</code> runs every tool call in the last AI message, in parallel, and returns one tool message per call; <code>tools_condition</code> routes to the tools node if the AI asked for tools and to END if it answered.',
+      'Wired as agent → tools → agent, the run went: the question, an AI message asking for stock(lawn suit) and delivery_days(Multan), two tool results (3 and 2), and the final answer. The graph has 4 nodes including start and end. The model here is scripted; a real chat model with bind_tools chooses the calls.',
+      'This is the loop that LangChain’s <code>create_agent</code> builds for you (12 LangChain). Build it yourself when you need extra nodes, such as an approval step before refunds (interrupt, step 6) or a check on tool results before the model sees them.',
+    ],
+    example: { title: 'One agent round', steps: [
+      'agent: the model reads the messages, asks for tools.',
+      'tools_condition: tool calls present → go to tools.',
+      'tools: ToolNode runs each call, adds tool messages.',
+      'Back to agent; no tool calls → END.',
+    ] },
+    note: { title: 'Watch out', text: 'Set a recursion_limit (practice 7) so a model that keeps calling tools cannot loop forever, and give tools clear docstrings and argument types, because the model chooses calls from them (11 Tool Calling).' },
+    plain: [
+      { term: 'MessagesState', means: 'A ready-made state holding a growing list of messages.', everyday: 'A chat transcript that only gets longer.', ai: 'Chat agents.' },
+      { term: 'ToolNode', means: 'A node that executes the tool calls in the last AI message.', everyday: 'An assistant who runs every errand on the list.', ai: 'Parallel tools.' },
+      { term: 'tools_condition', means: 'A router: tools if the AI asked for them, otherwise end.', everyday: 'A receptionist sending you on or home.', ai: 'The agent loop.' },
+    ],
+    lines: part(11),
+    facts: [
+      { label: 'Tool calls in one message', value: '2' },
+      { label: 'Tool results', value: '3 and 2' },
+      { label: 'Messages', value: '5', hot: true },
+      { label: 'Nodes', value: 'agent, tools (+ start, end)' },
+    ],
+    view: () => row(
+      table({ title: 'messages in order', cols: ['content'], lead: (i) => ['human', 'ai', 'tool', 'tool', 'ai'][i],
+        rows: [['the question'], ['call stock, delivery_days'], ['3'], ['2'], ['final answer']], rowTone: (i) => (i === 1 ? 'hot' : i === 4 ? 'keep' : '') }),
+      col(codeBox(PY_PREBUILT, 'python', 'tool_loop.py'), output(OUT_PREBUILT, { title: 'Output', tone: (i) => (i === 1 ? 'hot' : i === 4 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about LangGraph',
+    title: 'Twelve questions interviewers ask about LangGraph',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
@@ -722,24 +816,24 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'For an applied role, describe one agent you would build with it: the state and its reducers, the nodes and routes, which checkpointer, where people approve, how you fan out, what you stream to the UI, and the retry, cache and test settings.' },
-    view: () => row(col(...LGR_QA.slice(0, 5)), col(...LGR_QA.slice(5))),
+    view: () => row(col(...LGR_QA.slice(0, 6)), col(...LGR_QA.slice(6))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
-      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (part 11 of the code panel), which need no imports.',
-      'Exercise 1 is reducers; 2 is loops; 3 is checkpoints; 4 is Send; 5 is retries.',
+      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (part 12 of the code panel), which need no imports.',
+      'Exercise 1 is reducers; 2 is loops; 3 is checkpoints; 4 is Send; 5 is retries; 6 is agent latency; 7 is the recursion limit; 8 is counting messages.',
     ],
     example: { title: 'How to practise each one', steps: [
       'Predict the output before you run your code.',
       'Write the code without looking at the solution.',
-      'Compare with the P1 to P5 lines.',
+      'Compare with the P1 to P8 lines.',
       'Change one number or row and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Build your WhatsApp order agent as a LangGraph graph: a typed state with messages and the order, nodes to read the order, check stock and confirm, a Postgres or MongoDB checkpointer per customer thread, interrupt() before refunds, Send to check several products at once, streaming progress to your dashboard, and path tests for each kind of message.' },
-    lines: part(11),
+    lines: part(12),
     view: () => row(
       col(...LGR_PRACTICE_CARDS),
       col(
