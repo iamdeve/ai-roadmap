@@ -1,13 +1,18 @@
 // 01 · Linear Algebra: vectors, adding and scaling, length, similarity,
 // matrices, row · vector, matrix · vector, matrix · matrix, transforms,
 // eigenvectors, transpose / inverse / determinant / rank and batches, a
-// neural-network layer, then ten interview questions and five practice exercises.
+// neural-network layer, projection and rank, PCA and SVD, then thirteen
+// interview questions and eight practice exercises.
 //
 // Drawn as flat 2D diagrams: a vector is a row of boxes with its index
 // numbers, a matrix is a grid with row and column numbers, geometry is drawn
 // on a real coordinate plane. Every output below was printed by NumPy 1.25 on
 // Python 3.11 (run, not typed); the inverse step and the practice ran with
 // NumPy 2.5.5 on Python 3.13.
+//
+// Added in December 2026 after a math gap check: projection, orthogonality,
+// rank and bases; covariance, PCA and SVD; 3 interview questions and practice
+// 6 to 8, run with NumPy 2.5.5 on Python 3.13.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
@@ -47,14 +52,29 @@ print("P5 rotated", R @ p, "length before", np.linalg.norm(p), "after", np.linal
 words = {"king": [0.9, 0.4], "queen": [0.8, 0.55], "apple": [-0.2, 0.95], "car": [0.1, -0.9]}
 q = np.array([0.85, 0.5])
 cos = {w: float(q @ np.array(e) / (np.linalg.norm(q) * np.linalg.norm(e))) for w, e in words.items()}
-print("P5 nearest to the query:", max(cos, key=cos.get), {w: round(c, 3) for w, c in cos.items()})`;
+print("P5 nearest to the query:", max(cos, key=cos.get), {w: round(c, 3) for w, c in cos.items()})
+
+# P6. project a = [2, 3] onto d = [1, 0] and onto d = [1, 1]
+a = np.array([2.0, 3.0])
+for d in (np.array([1.0, 0.0]), np.array([1.0, 1.0])):
+    print("P6", d.tolist(), "->", ((a @ d) / (d @ d) * d).tolist())
+
+# P7. rank of a 3 x 3 matrix whose second row is twice the first
+print("P7 rank", np.linalg.matrix_rank(np.array([[1, 2, 3], [2, 4, 6], [1, 0, 1]])))
+
+# P8. LoRA rank 4 on a 768 x 768 matrix: trainable numbers and share
+print("P8", 768 * 768, 2 * 768 * 4, round(100 * 2 * 768 * 4 / (768 * 768), 2), "percent")`;
 const OUT_PRACTICE = `P1 dot 4 lengths 3.0 2.236 cosine 0.596
 P2 X @ W (32, 128)
 P2 W @ X fails: inner sizes 128 and 32 differ
 P3 M @ v [5 7]
 P4 apple, banana [1. 3.]
 P5 rotated [-4  3] length before 5.0 after 5.0
-P5 nearest to the query: queen {'king': 0.994, 'queen': 0.998, 'apple': 0.319, 'car': -0.409}`;
+P5 nearest to the query: queen {'king': 0.994, 'queen': 0.998, 'apple': 0.319, 'car': -0.409}
+P6 [1.0, 0.0] -> [2.0, 0.0]
+P6 [1.0, 1.0] -> [2.5, 2.5]
+P7 rank 2
+P8 589824 6144 1.04 percent`;
 
 // ---------------------------------------------------------------- code panel
 const code = `import numpy as np
@@ -102,6 +122,41 @@ H = X @ W.T + b                # a batch of 4 rows -> (4, 3)
 
 # a neural-network layer is the same step
 h = np.maximum(0, W @ x + b)
+
+# projection and orthogonality
+import numpy as np
+a, d = np.array([3.0, 4.0]), np.array([1.0, 1.0])
+proj = (a @ d) / (d @ d) * d                 # the shadow of a on the direction d
+rest = a - proj
+print(proj, rest, round(float(rest @ d), 10))  # what is left is orthogonal to d: dot = 0
+x, y = np.array([1, 2, 3]), np.array([4, 5, 6])
+print(x * y, x @ y)                           # element-wise (Hadamard) vs dot product
+B = np.array([[1, 2], [2, 4], [3, 6]])        # column 2 = 2 x column 1
+print(np.linalg.matrix_rank(B), np.linalg.matrix_rank(np.eye(3)))
+Q, R = np.linalg.qr(np.array([[1.0, 1.0], [0.0, 1.0], [1.0, 0.0]]))
+print((np.round(Q.T @ Q, 6) + 0.0).tolist())          # orthonormal columns: Qᵀ Q = I
+emb = np.array([[0.8, 0.6, 0.1], [0.7, 0.7, 0.2]])   # two embeddings
+bias = np.array([1.0, 0.0, 0.0])               # a direction to remove (unit length)
+clean = emb - np.outer(emb @ bias, bias)       # subtract each vector's projection on it
+print(clean.tolist(), (clean @ bias).tolist())
+
+# covariance, PCA and SVD
+import numpy as np
+rng = np.random.default_rng(0)
+t = rng.normal(size=200)
+X = np.column_stack([t, 0.5 * t + 0.1 * rng.normal(size=200)])   # 2 features that move together
+Xc = X - X.mean(axis=0)                                          # centre first
+C = Xc.T @ Xc / (len(Xc) - 1)                                     # covariance matrix
+vals, vecs = np.linalg.eigh(C)                                    # symmetric -> eigh, values ascending
+print(C.round(3).tolist(), vals.round(4), (vals >= 0).all())      # covariance: eigenvalues never negative
+pc1 = vecs[:, -1]
+print('PC1', pc1.round(3), 'explains %.1f percent' % (100 * vals[-1] / vals.sum()))
+U, s, Vt = np.linalg.svd(Xc, full_matrices=False)
+print('SVD', Vt[0].round(3), (s ** 2 / (len(Xc) - 1)).round(4))   # same direction, same variances
+X1 = np.outer(U[:, 0] * s[0], Vt[0])                               # rank-1 copy
+print('rank-1 error %.1f percent' % (100 * np.linalg.norm(Xc - X1) / np.linalg.norm(Xc)))
+d, r = 4096, 8
+print('LoRA on a 4096 x 4096 matrix, rank 8:', d * d, 'vs', 2 * d * r, '=', round(100 * 2 * d * r / (d * d), 2), 'percent')
 
 # practice: solutions (each runs on its own)
 ${PY_PRACTICE}`;
@@ -260,6 +315,49 @@ const OUT_LAYER = `[-1.  2.  0.]
 [0. 2. 0.]`;
 
 // ---------------------------------------------------------------- interview and practice
+// added in December 2026 after a gap check (Python 3.13, NumPy 2.5.5, SciPy 1.18.1, SymPy)
+const PY_PROJ = `import numpy as np
+a, d = np.array([3.0, 4.0]), np.array([1.0, 1.0])
+proj = (a @ d) / (d @ d) * d                 # the shadow of a on the direction d
+rest = a - proj
+print(proj, rest, round(float(rest @ d), 10))  # what is left is orthogonal to d: dot = 0
+x, y = np.array([1, 2, 3]), np.array([4, 5, 6])
+print(x * y, x @ y)                           # element-wise (Hadamard) vs dot product
+B = np.array([[1, 2], [2, 4], [3, 6]])        # column 2 = 2 x column 1
+print(np.linalg.matrix_rank(B), np.linalg.matrix_rank(np.eye(3)))
+Q, R = np.linalg.qr(np.array([[1.0, 1.0], [0.0, 1.0], [1.0, 0.0]]))
+print((np.round(Q.T @ Q, 6) + 0.0).tolist())          # orthonormal columns: Qᵀ Q = I
+emb = np.array([[0.8, 0.6, 0.1], [0.7, 0.7, 0.2]])   # two embeddings
+bias = np.array([1.0, 0.0, 0.0])               # a direction to remove (unit length)
+clean = emb - np.outer(emb @ bias, bias)       # subtract each vector's projection on it
+print(clean.tolist(), (clean @ bias).tolist())`;
+const OUT_PROJ = `[3.5 3.5] [-0.5  0.5] 0.0
+[ 4 10 18] 32
+1 3
+[[1.0, 0.0], [0.0, 1.0]]
+[[0.0, 0.6, 0.1], [0.0, 0.7, 0.2]] [0.0, 0.0]`;
+const PY_SVD = `import numpy as np
+rng = np.random.default_rng(0)
+t = rng.normal(size=200)
+X = np.column_stack([t, 0.5 * t + 0.1 * rng.normal(size=200)])   # 2 features that move together
+Xc = X - X.mean(axis=0)                                          # centre first
+C = Xc.T @ Xc / (len(Xc) - 1)                                     # covariance matrix
+vals, vecs = np.linalg.eigh(C)                                    # symmetric -> eigh, values ascending
+print(C.round(3).tolist(), vals.round(4), (vals >= 0).all())      # covariance: eigenvalues never negative
+pc1 = vecs[:, -1]
+print('PC1', pc1.round(3), 'explains %.1f percent' % (100 * vals[-1] / vals.sum()))
+U, s, Vt = np.linalg.svd(Xc, full_matrices=False)
+print('SVD', Vt[0].round(3), (s ** 2 / (len(Xc) - 1)).round(4))   # same direction, same variances
+X1 = np.outer(U[:, 0] * s[0], Vt[0])                               # rank-1 copy
+print('rank-1 error %.1f percent' % (100 * np.linalg.norm(Xc - X1) / np.linalg.norm(Xc)))
+d, r = 4096, 8
+print('LoRA on a 4096 x 4096 matrix, rank 8:', d * d, 'vs', 2 * d * r, '=', round(100 * 2 * d * r / (d * d), 2), 'percent')`;
+const OUT_SVD = `[[0.929, 0.458], [0.458, 0.236]] [0.0084 1.1563] True
+PC1 [-0.895 -0.445] explains 99.3 percent
+SVD [-0.895 -0.445] [1.1563 0.0084]
+rank-1 error 8.5 percent
+LoRA on a 4096 x 4096 matrix, rank 8: 16777216 vs 65536 = 0.39 percent`;
+
 const card = (head: string, html: string, tone: Tone = '') =>
   `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
 
@@ -274,6 +372,9 @@ const LA_QA = [
   card('8. What is an inverse, and when does it not exist?', 'T⁻¹ undoes T: T⁻¹ @ [3, 1] = [1, 1] (step 11). It does not exist when the matrix flattens space: determinant 0, rank below full, as with S whose rows are copies. In code, use np.linalg.solve or least squares rather than inv.'),
   card('9. Write one neural-network layer in linear algebra.', 'h = ReLU(W @ x + b): each row of W is a neuron, b shifts each score, ReLU zeroes negatives. With x = [1, 2] the output was [0, 2, 0] (step 12). For a batch, X @ W.T + b runs every row at once.'),
   card('10. What are broadcasting, rank and low-rank, in one line each?', 'Broadcasting: NumPy stretches a smaller array to fit, such as adding a (3,) bias to every row of a (4, 3) batch. Rank: the number of independent directions a matrix keeps. Low-rank: a big matrix written as two thin ones, the idea behind LoRA fine-tuning (step 11).'),
+  card('11. What is a projection, and when are two vectors orthogonal?', 'The projection of a on d is (a·d / d·d) d, the part of a along d; [3, 4] on [1, 1] is [3.5, 3.5]. Two vectors are orthogonal when their dot product is 0, as the leftover [−0.5, 0.5] is with d. Subtracting projections removes a direction from embeddings (step 13).'),
+  card('12. What is the rank of a matrix, and why does low rank matter in AI?', 'The number of independent columns (or rows). A matrix with one column twice another has rank 1. LoRA learns a low-rank update B·A instead of a full matrix: rank 8 on 4,096 × 4,096 trains 0.39 percent of the numbers (steps 13 and 14).'),
+  card('13. How does PCA work, and how is it related to SVD?', 'Centre the data, find the directions of greatest variance (eigenvectors of the covariance matrix, or the right singular vectors of the centred data from SVD), sort by variance and keep the top k. Both gave [−0.895, −0.445] explaining 99.3 percent (step 14).'),
 ];
 
 const LA_PRACTICE = [
@@ -282,7 +383,10 @@ const LA_PRACTICE = [
   card('3. Matrix times vector by hand', 'M = [[2, 0, 1], [1, 3, 0]] and v = [1, 2, 3]. Compute M @ v row by row.'),
   card('4. Solve a system', '2 apples and 1 banana cost 5; 1 apple and 3 bananas cost 10. Write it as A @ x = cost and solve for each price.'),
   card('5. Rotate, then search', 'Turn p = (3, 4) by 90° with R = [[0, −1], [1, 0]]: is its length kept? Then find the word vector nearest to the query [0.85, 0.5] by cosine similarity.'),
-  card('6. Say it out loud', 'Explain to another web developer, with no symbols, how a search box can find “cheap flights” when you typed “budget airfare”, using vectors and cosine similarity.', 'keep'),
+  card('6. Projections', 'Project a = [2, 3] onto [1, 0] and onto [1, 1].'),
+  card('7. Rank', 'What is the rank of [[1, 2, 3], [2, 4, 6], [1, 0, 1]]?'),
+  card('8. LoRA size', 'A LoRA adapter of rank 4 on a 768 × 768 matrix: how many trainable numbers, and what share of the full matrix?'),
+  card('9. Say it out loud', 'Explain to another web developer, with no symbols, how a search box can find “cheap flights” when you typed “budget airfare”, using vectors and cosine similarity.', 'keep'),
 ];
 
 // ---------------------------------------------------------------- data
@@ -805,8 +909,76 @@ export const lesson: Lesson = {
     },
   },
   {
+    label: 'Projection',
+    title: 'Projection, orthogonality, rank and a basis',
+    kind: 'Concept',
+    body: [
+      'The <strong>projection</strong> of a onto a direction d is the part of a that points along d: (a·d / d·d) d. For a = [3, 4] and d = [1, 1] it is [3.5, 3.5], and what is left, [−0.5, 0.5], is <strong>orthogonal</strong> to d: their dot product is 0. Removing a projection is how you take one direction out of embeddings, such as a known bias direction.',
+      'Don’t mix up <code>x * y</code> (element-wise, the Hadamard product: [4, 10, 18]) and <code>x @ y</code> (dot product: 32). The <strong>rank</strong> of a matrix is how many of its columns are truly independent: a matrix whose second column is twice the first has rank 1, the 3 × 3 identity has rank 3.',
+      'A <strong>basis</strong> is a set of independent directions that can build every vector in the space; an <strong>orthonormal</strong> basis has unit-length, mutually orthogonal directions, so Qᵀ Q = I. QR finds one from any independent columns.',
+    ],
+    example: { title: 'Projection of [3, 4] on [1, 1]', steps: [
+      'a·d = 3 + 4 = 7; d·d = 2.',
+      'Projection = 7 / 2 × [1, 1] = [3.5, 3.5].',
+      'Rest = [3, 4] − [3.5, 3.5] = [−0.5, 0.5].',
+      'Check: [−0.5, 0.5]·[1, 1] = 0, so the rest is orthogonal.',
+    ] },
+    note: { title: 'In AI', text: 'Low rank is why LoRA works (the change a fine-tune needs has few independent directions), attention outputs are weighted mixes of value vectors, and orthogonal initialisation keeps signals from shrinking or exploding in deep networks.' },
+    plain: [
+      { term: 'projection', means: 'The part of a vector along a chosen direction.', everyday: 'Your shadow on the ground at noon.', ai: 'Removing a direction from embeddings.' },
+      { term: 'orthogonal', means: 'At right angles: dot product 0.', everyday: 'North and east: moving one way does not move you the other.', ai: 'Independent features.' },
+      { term: 'rank', means: 'How many independent directions a matrix really has.', everyday: 'How many truly different ingredients a recipe list has.', ai: 'Low-rank adapters (LoRA).' },
+    ],
+    lines: span(code, '# projection and orthogonality', '(clean @ bias)'),
+    facts: [
+      { label: 'Projection', value: '[3.5, 3.5]' },
+      { label: 'Rest · d', value: '0', hot: true },
+      { label: 'x * y vs x @ y', value: '[4 10 18] vs 32' },
+      { label: 'Rank of [c, 2c]', value: '1' },
+    ],
+    view: () => row(
+      table({ title: 'a = [3, 4], d = [1, 1]', cols: ['vector'], lead: (i) => ['a', 'projection on d', 'rest (a − projection)', 'rest · d'][i],
+        rows: [['[3, 4]'], ['[3.5, 3.5]'], ['[−0.5, 0.5]'], ['0']], rowTone: (i) => (i === 3 ? 'keep' : i === 1 ? 'hot' : '') }),
+      col(codeBox(PY_PROJ, 'python', 'projection.py'), output(OUT_PROJ, { title: 'Output', tone: (i) => (i === 0 ? 'hot' : i === 4 ? 'keep' : '') })),
+    ),
+  },
+  {
+    label: 'SVD & PCA',
+    title: 'Covariance, PCA and SVD: the main directions in data',
+    kind: 'Concept',
+    body: [
+      'Two features that move together (the second is about half the first) have a <strong>covariance matrix</strong> C = Xᶜᵀ Xᶜ / (n − 1) after centring. It is symmetric with eigenvalues that are never negative (here 1.1563 and 0.0084): it is positive semi-definite.',
+      '<strong>PCA</strong> takes the eigenvector with the largest eigenvalue as the first principal component: [−0.895, −0.445], which explains 99.3 percent of the variance. So 2 features carry about 1 feature’s worth of information. The sign of a component can flip between tools; only the direction matters.',
+      '<strong>SVD</strong> writes any matrix as U · diag(s) · Vᵀ. On the centred data it gives the same direction and the same variances (s² / (n − 1)), without forming C, which is how libraries compute PCA. Keeping only the top component rebuilt the data with an 8.5 percent error. LoRA uses the same idea: a rank-8 update to a 4,096 × 4,096 matrix needs 0.39 percent of the numbers.',
+    ],
+    example: { title: 'PCA in four moves', steps: [
+      'Centre each feature (and usually scale it).',
+      'SVD of the centred data, or eigen of the covariance.',
+      'Sort directions by variance; keep the top k.',
+      'Project: X_k = X · V_k; check the variance kept.',
+    ] },
+    note: { title: 'In AI', text: 'PCA shrinks features and plots embeddings in 2D, SVD powers recommender matrix factorisation and compression, and the singular values of a weight matrix show how much of it really matters (03 NumPy toolkit, 04 Unsupervised Learning).' },
+    plain: [
+      { term: 'covariance matrix', means: 'How every pair of features varies together.', everyday: 'A table of which habits go together.', ai: 'Input to PCA.' },
+      { term: 'principal component', means: 'A direction of greatest spread in the data.', everyday: 'The long axis of a cigar-shaped cloud.', ai: '99.3 percent here.' },
+      { term: 'SVD', means: 'Any matrix = rotation × stretch × rotation.', everyday: 'Describing a squashed ball as turn, stretch, turn.', ai: 'PCA, low-rank, LoRA.' },
+    ],
+    lines: span(code, '# covariance, PCA and SVD', "'LoRA on a 4096"),
+    facts: [
+      { label: 'Eigenvalues', value: '1.1563, 0.0084' },
+      { label: 'PC1 explains', value: '99.3 percent', hot: true },
+      { label: 'Rank-1 error', value: '8.5 percent' },
+      { label: 'LoRA rank 8', value: '0.39 percent of numbers' },
+    ],
+    view: () => row(
+      table({ title: 'eigen of C vs SVD of X', cols: ['direction', 'variance'], lead: (i) => ['eigh, top', 'SVD, top'][i],
+        rows: [['[−0.895, −0.445]', '1.1563'], ['[−0.895, −0.445]', '1.1563']], rowTone: () => 'keep' }),
+      col(codeBox(PY_SVD, 'python', 'pca_svd.py'), output(OUT_SVD, { title: 'Output', tone: (i) => (i === 1 ? 'hot' : i === 2 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about linear algebra for AI',
+    title: 'Thirteen questions interviewers ask about linear algebra for AI',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
@@ -819,11 +991,11 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'Say the shapes out loud whenever you multiply: “(32, 784) times (784, 128) gives (32, 128)”. Interviewers listen for it, and it is how you catch your own bugs.' },
-    view: () => row(col(...LA_QA.slice(0, 5)), col(...LA_QA.slice(5))),
+    view: () => row(col(...LA_QA.slice(0, 7)), col(...LA_QA.slice(7))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
       'Do each exercise before you look at the output. The answers were printed by running the solutions (the last part of the code panel); they run on their own.',
@@ -832,11 +1004,11 @@ export const lesson: Lesson = {
     example: { title: 'How to practise each one', steps: [
       'Write down what you expect before you run anything.',
       'Work it out by hand or write the code yourself.',
-      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Compare with the output lines for that exercise (they start P1 … P8).',
       'Change one number and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Store 1,000 random vectors of length 384 in one matrix E, normalise each row to length 1, and find the 3 nearest to a query with one line: E @ q, then argsort. Why does normalising first turn the dot product into cosine similarity?' },
-    lines: span(code, '# practice', 'P5 nearest'),
+    lines: span(code, '# practice', 'print("P8"'),
     view: () => row(
       col(...LA_PRACTICE),
       col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 2 ? 'drop' : i === 4 || i === 6 ? 'keep' : '') })),
