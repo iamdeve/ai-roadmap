@@ -2,15 +2,18 @@
 // boolean filters, missing values, duplicates, concat and dtypes, new columns
 // and sorting, groupby, transform and pivot_table, merge, text cleaning with
 // .str and apply, chained assignment and speed, value_counts, and a train /
-// test split saved as JSONL; then ten interview questions and five practice
-// exercises.
+// test split saved as JSONL, a toolkit of everyday functions (dates and time
+// series, bins and encoding, reshaping, files and scale); then fourteen
+// interview questions and eight practice exercises.
 //
 // One small dataset runs through the whole lesson: 8 support tickets in
 // tickets.csv, plus customers.csv for the merge. Every output below was
 // printed by pandas 2.0.3 on Python 3.11 (run, not typed); the duplicates,
 // transform, chained-assignment and practice parts ran in the same script on
 // pandas 3.1.2 with Python 3.13, which reprinted the older outputs the same
-// apart from the dtype names in df.info().
+// apart from the dtype names in df.info(). The four toolkit steps and practice
+// 6 to 8 ran on pandas 3.1.2 with Python 3.13 in December 2026; the timings
+// are one run on the course's build machine.
 
 import type { Lesson } from '../types';
 import { arrow, bar, callout, code as codeBox, col, dots, output, query, row, table, type Tone } from '../views';
@@ -281,6 +284,109 @@ const OUT_TRAIN = `{"text":"charged twice this month","label":"billing"}
 {"text":"how do i export my data?","label":"question"}
 {"text":"refund still not received","label":"billing"}
 {"text":"crash when uploading a photo","label":"bug"}`;
+// toolkit steps added Dec 2026 (pandas 3.1.2, Python 3.13; each re-reads the raw files)
+const PY_DATES = String.raw`import pandas as pd
+t = pd.read_csv("tickets.csv")
+print(t["date"].dtype)                                   # read as text
+t["date"] = pd.to_datetime(t["date"], format="%Y-%m-%d")
+print(t["date"].dtype, t["date"].dt.day_name().head(3).tolist(), t["date"].dt.isocalendar().week.iloc[0])
+daily = t.set_index("date").resample("D")["id"].count()   # one row per day
+print(daily.rename(index=lambda d: d.strftime("%b %d")).to_dict())
+print(daily.rolling(3, min_periods=1).mean().round(2).tolist())
+weekly = pd.Series([100, 110, 99, 120], index=pd.date_range("2026-11-01", periods=4, freq="W"))
+print(weekly.shift(1).tolist())        # last week's value on this week's row
+print(weekly.diff().tolist(), weekly.pct_change().round(3).tolist(), weekly.cumsum().tolist())
+print(pd.Series([1.0, None, None, 4.0]).interpolate().tolist())`;
+const OUT_DATES = String.raw`str
+datetime64[us] ['Monday', 'Monday', 'Tuesday'] 45
+{'Nov 02': 2, 'Nov 03': 1, 'Nov 04': 1, 'Nov 05': 2, 'Nov 06': 1, 'Nov 07': 1}
+[2.0, 1.5, 1.33, 1.33, 1.33, 1.33]
+[nan, 100.0, 110.0, 99.0]
+[nan, 10.0, -11.0, 21.0] [nan, 0.1, -0.1, 0.212] [100, 210, 309, 429]
+[1.0, 2.0, 3.0, 4.0]`;
+const PY_BINS = String.raw`import pandas as pd
+t = pd.read_csv("tickets.csv")
+t["mood"] = pd.cut(t["rating"], bins=[0, 2, 3, 5], labels=["bad", "ok", "good"])
+print(t[["rating", "mood"]].T.to_string(header=False))
+t["len"] = t["text"].str.len()
+t["size"] = pd.qcut(t["len"], q=2, labels=["short", "long"])   # equal-count groups
+print(t["size"].value_counts().to_dict())
+print(pd.get_dummies(t["label"], dtype=int).head(3).to_dict("list"))
+t["team"] = t["label"].map({"bug": "engineering", "billing": "finance", "question": "support"})
+print(t["team"].unique().tolist(), t["customer"].nunique())
+print(t.nlargest(2, "rating")["id"].tolist(), t["rating"].idxmax())   # idxmax gives the row label
+print(t["rating"].rank(method="dense").tolist())
+print(t["rating"].clip(lower=2).tolist())`;
+const OUT_BINS = String.raw`rating  2.0  1.0   4.0  NaN   5.0  3.0  2.0  2.0
+mood    bad  bad  good  NaN  good   ok  bad  bad
+{'short': 4, 'long': 3}
+{'billing': [0, 1, 0], 'bug': [1, 0, 0], 'question': [0, 0, 1]}
+['engineering', 'finance', 'support'] 5
+[5, 3] 4
+[2.0, 1.0, 4.0, nan, 5.0, 3.0, 2.0, 2.0]
+[2.0, 2.0, 4.0, nan, 5.0, 3.0, 2.0, 2.0]`;
+const PY_RESHAPE = String.raw`import pandas as pd
+wide = pd.DataFrame({"model": ["a", "b"], "acc_jan": [0.81, 0.78], "acc_feb": [0.84, 0.83]})
+long = wide.melt(id_vars="model", var_name="month", value_name="acc")   # wide -> long
+print(long.to_string(index=False))
+print(long.pivot(index="model", columns="month", values="acc").to_dict())   # long -> wide
+t = pd.read_csv("tickets.csv").merge(pd.read_csv("customers.csv"), on="customer", how="left")
+g = t.groupby(["plan", "label"])["id"].count()                         # a 2-level index
+print(g.index.nlevels, g.to_dict())
+print(g.unstack(fill_value=0).to_string())
+print(pd.crosstab(t["label"], t["plan"].fillna("none")).to_string())
+tags = pd.DataFrame({"id": [1, 2], "tags": [["login", "crash"], ["billing"]]})
+print(tags.explode("tags").values.tolist())
+print(pd.concat([wide[["model"]], wide[["acc_feb"]]], axis=1).columns.tolist())`;
+const OUT_RESHAPE = String.raw`model   month  acc
+    a acc_jan 0.81
+    b acc_jan 0.78
+    a acc_feb 0.84
+    b acc_feb 0.83
+{'acc_feb': {'a': 0.84, 'b': 0.83}, 'acc_jan': {'a': 0.81, 'b': 0.78}}
+2 {('free', 'billing'): 1, ('free', 'bug'): 2, ('pro', 'billing'): 2, ('pro', 'bug'): 1, ('pro', 'question'): 1}
+label  billing  bug  question
+plan                         
+free         1    2         0
+pro          2    1         1
+plan      free  none  pro
+label                    
+billing      1     0    2
+bug          2     0    1
+question     0     1    1
+[[1, 'login'], [1, 'crash'], [2, 'billing']]
+['model', 'acc_feb']`;
+const PY_FILES = String.raw`import pandas as pd, numpy as np, sqlite3, os, time
+t = pd.read_csv("tickets.csv", usecols=["id", "label", "rating"], dtype={"label": "category"})
+print(t.dtypes.astype(str).to_dict())
+total = 0
+for chunk in pd.read_csv("tickets.csv", chunksize=3):     # 3 rows at a time: files bigger than memory
+    total += chunk["rating"].sum()
+print(total)
+con = sqlite3.connect(":memory:")
+t.to_sql("tickets", con, index=False)
+print(pd.read_sql("SELECT label, AVG(rating) AS avg FROM tickets GROUP BY label", con).round(2).values.tolist())
+con.close()
+pd.read_csv("tickets.csv").to_json("t.jsonl", orient="records", lines=True)
+print(pd.read_json("t.jsonl", lines=True).shape)
+big = pd.DataFrame({"user": np.arange(200000) % 500, "label": np.random.default_rng(0).choice(["bug", "billing", "question"], 200000), "score": np.random.default_rng(1).random(200000)})
+big.to_csv("big.csv", index=False); big.to_parquet("big.parquet")
+print(os.path.getsize("big.csv") // 1024, "KB csv,", os.path.getsize("big.parquet") // 1024, "KB parquet")
+t0 = time.perf_counter(); s1 = sum(r.score * 2 for r in big.itertuples()); t1 = time.perf_counter()
+s2 = (big["score"] * 2).sum(); t2 = time.perf_counter()
+print("itertuples %.0f ms, vectorised %.1f ms, same: %s" % ((t1 - t0) * 1000, (t2 - t1) * 1000, np.isclose(s1, s2)))
+out = (pd.read_csv("tickets.csv")
+       .dropna(subset=["text"])
+       .assign(text=lambda d: d["text"].str.strip().str.lower(), n_words=lambda d: d["text"].str.split().str.len())
+       .pipe(lambda d: d[d["n_words"] >= 4]))
+print(out[["id", "n_words"]].values.tolist())`;
+const OUT_FILES = String.raw`{'id': 'int64', 'label': 'category', 'rating': 'float64'}
+19.0
+[['billing', 1.5], ['bug', 2.33], ['question', 4.5]]
+(8, 6)
+5870 KB csv, 1918 KB parquet
+itertuples 335 ms, vectorised 2.4 ms, same: True
+[[1, 4], [2, 4], [3, 6], [4, 4], [6, 5], [8, 4]]`;
 const PY_PRACTICE = `raw = pd.read_csv("tickets.csv", parse_dates=["date"])
 cust = pd.read_csv("customers.csv")
 
@@ -307,13 +413,28 @@ except pd.errors.MergeError as e:
 # P5: share of unhappy tickets per plan, missing plan as "unknown"
 m = raw.merge(cust, on="customer", how="left")
 m["plan"] = m["plan"].fillna("unknown")
-print("P5", m.assign(unhappy=m["rating"] <= 2).groupby("plan")["unhappy"].mean().round(2).to_dict())`;
+print("P5", m.assign(unhappy=m["rating"] <= 2).groupby("plan")["unhappy"].mean().round(2).to_dict())
+# P6: week-on-week growth and the week with the biggest rise
+w = pd.Series([100, 130, 117, 160], index=pd.date_range("2026-11-01", periods=4, freq="W"))
+g = w.pct_change()
+print("P6", g.round(3).tolist(), g.idxmax().date())
+
+# P7: wide scores to long, then the mean per month
+wide = pd.DataFrame({"model": ["a", "b", "c"], "jan": [0.81, 0.78, 0.9], "feb": [0.84, 0.83, 0.88]})
+print("P7", wide.melt(id_vars="model", var_name="month").groupby("month")["value"].mean().round(3).to_dict())
+
+# P8: bucket ratings into low / mid / high and count, missing included
+b = pd.cut(raw["rating"], bins=[0, 2, 3, 5], labels=["low", "mid", "high"])
+print("P8", b.value_counts(dropna=False).to_dict())`;
 const OUT_PRACTICE = `P1 {101: 2.0, 102: 2.0, 105: 2.0, 103: 3.0, 104: 5.0}
 P2 [['billing', 2], ['bug', 1], ['question', 3]]
 P3 [2, 1, 1, 2, 1, 1] 6
 P4 9
 P4 MergeError
-P5 {'free': 0.67, 'pro': 0.5, 'unknown': 0.0}`;
+P5 {'free': 0.67, 'pro': 0.5, 'unknown': 0.0}
+P6 [nan, 0.3, -0.1, 0.368] 2026-11-22
+P7 {'feb': 0.85, 'jan': 0.83}
+P8 {'low': 4, 'high': 2, 'mid': 1, nan: 1}`;
 
 const OUT_TEST = `{"text":"invoice shows wrong amount","label":"billing"}
 {"text":"app crashes on login","label":"bug"}
@@ -336,6 +457,10 @@ const parts: [string, string][] = [
   ['# one .loc, not two brackets; vectorise, not apply', PY_CHAIN],
   ['# label balance', PY_COUNTS],
   ['# AI-ready: split, then save', PY_SPLIT],
+  ['# dates and time series', PY_DATES],
+  ['# bins, dummies, map and rank', PY_BINS],
+  ['# reshape: melt, pivot, unstack, crosstab, explode', PY_RESHAPE],
+  ['# files and scale: read options, chunks, SQL, JSON, Parquet, chains', PY_FILES],
   ['# practice: solutions (each part reads the raw files again)', PY_PRACTICE],
 ];
 const code = parts.map(([h, s]) => `${h}\n${s}`).join('\n\n');
@@ -361,6 +486,10 @@ const PD_QA = [
   card('8. Why avoid .apply and loops, and what do you use instead?', 'apply calls Python once per row: 192 ms for a million numbers versus 1.5 ms for s * 2. Use column maths, the .str and .dt accessors, np.where and map with a dict; keep apply for rules with no vectorised form (step 12).'),
   card('9. How do you make a big DataFrame use less memory?', 'Pick dtypes on purpose: category for repeated text (16,500 KB → 300 KB), smaller ints and float32 for numbers, and read only the columns you need with usecols. For files bigger than memory, read in chunks or use a columnar format like Parquet (step 6).'),
   card('10. How do you split a labelled dataset without leakage?', 'De-duplicate first, then split; keep every class in both parts, as groupby("label").sample did; and fit fillna values, scalers and encoders on the training part only. A random split by row also leaks when one user has many rows: split by user instead (steps 6 and 14).'),
+  card('11. How do you build time features without leakage?', 'Parse with to_datetime, take parts with .dt, group by period with resample, and build lags with shift and trends with rolling. Shift before you roll, so each row only uses earlier rows; diff and pct_change give the change (step 15).'),
+  card('12. cut or qcut, and how do you one-hot encode?', 'cut uses edges you choose, qcut makes equal-count groups. get_dummies gives one 0/1 column per value, but inside a model use OneHotEncoder(handle_unknown="ignore") so test data gets the same columns as training (step 16).'),
+  card('13. What are melt, pivot and unstack for?', 'melt turns wide data into long, pivot turns long into wide, and unstack moves an index level into columns, such as a plan × label grid after a two-key groupby. crosstab counts two categories against each other (step 17).'),
+  card('14. How do you handle a CSV that does not fit in memory?', 'Read only the columns you need with usecols, set dtypes up front, process it in pieces with chunksize, and store the result as Parquet (here 1,918 KB against 5,870 KB as CSV). If it is still too big, use a database or a tool such as DuckDB or Polars (step 18).'),
 ];
 
 const PD_PRACTICE_CARDS = [
@@ -369,7 +498,10 @@ const PD_PRACTICE_CARDS = [
   card('3. Tickets per day', 'Count tickets per calendar day from 2 to 7 November, showing days with no tickets as 0. Hint: set the date as the index and resample.'),
   card('4. A merge that grows', 'Add a second plan for customer 101 to customers, merge it with the tickets, and count the rows. Then make pandas refuse the merge with validate.'),
   card('5. Unhappy share per plan', 'Merge tickets with customers (keeping every ticket), call a missing plan “unknown”, and work out the share of tickets rated 2 or less per plan.'),
-  card('6. Say it out loud', 'Explain to a junior developer why df[df["crash"]]["n_words"] = 0 changes nothing, and write the one-line fix.', 'keep'),
+  card('6. Week-on-week growth', 'Weekly sales [100, 130, 117, 160] starting 1 November. Compute the growth each week with pct_change and find the week with the biggest rise.'),
+  card('7. Wide to long', 'Scores for models a, b, c in columns jan and feb. Melt to long form and average each month.'),
+  card('8. Rating buckets', 'Put the raw ratings into low (0–2), mid (3) and high (4–5) with pd.cut and count each bucket, missing included.'),
+  card('9. Say it out loud', 'Explain to a junior developer why df[df["crash"]]["n_words"] = 0 changes nothing, and write the one-line fix.', 'keep'),
 ];
 
 // ---------------------------------------------------------------- views data
@@ -967,8 +1099,145 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Dates & time',
+    title: 'Dates and time series: to_datetime, .dt, resample, rolling, shift',
+    kind: 'Toolkit',
+    body: [
+      'read_csv loads dates as plain text (dtype <code>str</code>). <code>pd.to_datetime</code> turns them into real datetimes, best with an explicit <code>format</code>, and the <code>.dt</code> accessor then gives parts such as <code>day_name()</code>, the week number, the month or the hour.',
+      'With the date as the index, <code>resample("D")</code> groups by calendar day (use "W" for weeks, "MS" for month starts), and <code>rolling(3).mean()</code> smooths a series over a moving window: [2, 1, 1, 2, 1, 1] tickets a day became [2.0, 1.5, 1.33, …].',
+      '<code>shift(1)</code> moves values down one row, so last week sits beside this week; <code>diff()</code> is the change, <code>pct_change()</code> the change as a share (+0.1 is 10 percent), and <code>cumsum()</code> the running total. <code>interpolate()</code> fills gaps by drawing a straight line between known values.',
+    ],
+    example: { title: 'Features from a date', steps: [
+      'Parse: pd.to_datetime(df["date"], format="%Y-%m-%d").',
+      'Calendar parts: .dt.dayofweek, .dt.month, .dt.hour.',
+      'Lags: df["sales"].shift(1), shift(7).',
+      'Trends: rolling(7).mean(), pct_change().',
+    ] },
+    note: { title: 'In AI', text: 'Time-series features are almost all shifts and rolling windows. Always shift before you roll, so a row only sees the past; a rolling mean that includes today leaks the answer into the features (see 04 Feature Engineering).' },
+    plain: [
+      { term: 'resample', means: 'groupby for time: one row per day, week or month.', everyday: 'Turning a till roll into a daily sales sheet.', ai: 'Daily counts for forecasting.' },
+      { term: 'rolling window', means: 'A calculation over the last n rows, moving one row at a time.', everyday: 'A 7-day average of cases.', ai: 'Smoothed trend features.' },
+      { term: 'shift (lag)', means: 'Move values down by n rows.', everyday: 'Writing last week’s figure next to this week’s.', ai: 'Lag features without leakage.' },
+    ],
+    lines: block(14),
+    facts: [
+      { label: 'Raw date dtype', value: 'str' },
+      { label: 'After to_datetime', value: 'datetime64', hot: true },
+      { label: 'Daily tickets', value: '2, 1, 1, 2, 1, 1' },
+      { label: 'pct_change 100 → 110', value: '0.1' },
+    ],
+    view: () => row(
+      table({ title: 'weekly series', cols: ['value', 'shift(1)', 'diff', 'pct_change'], lead: (i) => ['Nov 1', 'Nov 8', 'Nov 15', 'Nov 22'][i],
+        rows: [[100, 'NaN', 'NaN', 'NaN'], [110, 100, 10, 0.1], [99, 110, -11, -0.1], [120, 99, 21, 0.212]],
+        cellTone: (i, j) => (i === 0 && j > 0 ? 'null' : j === 1 ? 'b' : '') }),
+      col(codeBox(PY_DATES, 'python', 'dates.py'), output(OUT_DATES, { title: 'Output', tone: (i) => (i === 1 ? 'hot' : i === 2 ? 'keep' : '') })),
+    ),
+  },
+  {
+    label: 'Bins & encoding',
+    title: 'Bins, dummies, map and ranking',
+    kind: 'Toolkit',
+    body: [
+      '<code>pd.cut</code> puts numbers into bins you choose (ratings 0–2 bad, 3 ok, 4–5 good); <code>pd.qcut</code> makes bins with equal counts (text length split into short and long at the median). A missing rating stays missing in its bin.',
+      '<code>pd.get_dummies</code> turns a category column into 0/1 columns, one per value (one-hot encoding). <code>map</code> with a dictionary translates values (bug → engineering), <code>unique</code> and <code>nunique</code> list and count distinct values (5 customers).',
+      '<code>nlargest(2, "rating")</code> gives the top rows without sorting everything (ids 5 and 3); <code>idxmax</code> returns the row label of the maximum; <code>rank(method="dense")</code> gives positions with ties sharing a rank; <code>clip(lower=2)</code> caps values at a floor.',
+    ],
+    example: { title: 'Turning columns into features', steps: [
+      'A skewed number into groups: pd.cut or pd.qcut.',
+      'A category for a linear model: pd.get_dummies.',
+      'Codes into names: .map(dict).',
+      'Extreme values tamed: .clip(lower, upper).',
+    ] },
+    note: { title: 'Watch out', text: 'get_dummies on train and test separately can give different columns when a value is missing from one side. In a model pipeline use scikit-learn’s OneHotEncoder(handle_unknown="ignore"), which remembers the columns it learned (03 Scikit-learn, Mixed columns).' },
+    plain: [
+      { term: 'cut vs qcut', means: 'cut uses edges you give; qcut uses edges that make equal-sized groups.', everyday: 'Age bands vs splitting a class into top and bottom half.', ai: 'Binning skewed features.' },
+      { term: 'one-hot (get_dummies)', means: 'One 0/1 column per category value.', everyday: 'A tick box for each option on a form.', ai: 'Categories for linear models.' },
+      { term: 'dense rank', means: 'Positions where ties share a rank and no numbers are skipped.', everyday: 'Two joint winners, then second place.', ai: 'Ranking items for evaluation.' },
+    ],
+    lines: block(15),
+    facts: [
+      { label: 'cut bins', value: 'bad, ok, good' },
+      { label: 'qcut groups', value: '4 short, 3 long' },
+      { label: 'get_dummies', value: '3 columns of 0/1', hot: true },
+      { label: 'nlargest(2)', value: 'ids 5 and 3' },
+    ],
+    view: () => row(
+      table({ title: 'pd.cut(rating, [0, 2, 3, 5])', cols: ['rating', 'mood'], lead: (i) => 'id ' + (i + 1),
+        rows: [[2, 'bad'], [1, 'bad'], [4, 'good'], ['NaN', 'NaN'], [5, 'good'], [3, 'ok'], [2, 'bad'], [2, 'bad']],
+        cellTone: (i, j) => (i === 3 ? 'null' : j === 1 ? (i === 2 || i === 4 ? 'keep' : i === 5 ? 'a' : 'drop') : '') }),
+      col(codeBox(PY_BINS, 'python', 'bins.py'), output(OUT_BINS, { title: 'Output', tone: (i) => (i === 3 ? 'hot' : i === 5 ? 'keep' : '') })),
+    ),
+  },
+  {
+    label: 'Reshape',
+    title: 'Reshape: melt, pivot, unstack, crosstab, explode',
+    kind: 'Toolkit',
+    body: [
+      'Data comes <strong>wide</strong> (one column per month) or <strong>long</strong> (one row per model and month). <code>melt</code> turns wide into long, which is what groupby and most plotting want; <code>pivot</code> turns long back into wide.',
+      'Grouping by two columns gives a <strong>MultiIndex</strong>, a row label with 2 levels such as (pro, billing). <code>unstack</code> moves the inner level into columns, giving a plan × label grid, with <code>fill_value=0</code> for missing pairs. <code>pd.crosstab</code> counts two columns against each other in one call.',
+      '<code>explode</code> turns a column of lists into one row per item (ticket 1 with tags login and crash became 2 rows), and <code>pd.concat(axis=1)</code> puts tables side by side by index.',
+    ],
+    example: { title: 'Wide or long?', steps: [
+      'Spreadsheet export with a column per month: melt to long.',
+      'groupby, plots and models: usually long.',
+      'A report table for people: pivot or unstack to wide.',
+      'Counts of two categories: crosstab.',
+    ] },
+    note: { title: 'In AI', text: 'Evaluation results are easiest to keep long (model, dataset, metric, value) and pivot only for the report. crosstab of true against predicted labels is a confusion matrix.' },
+    plain: [
+      { term: 'melt', means: 'Wide to long: column names become values in one column.', everyday: 'Turning a timetable grid into a list of trips.', ai: 'Tidy results for groupby and plots.' },
+      { term: 'MultiIndex', means: 'A row label made of two or more levels.', everyday: 'Country and city together as an address.', ai: 'groupby on two keys.' },
+      { term: 'crosstab', means: 'Counts of one category against another.', everyday: 'A tally of colours by size.', ai: 'Confusion matrix, label balance per segment.' },
+    ],
+    lines: block(16),
+    facts: [
+      { label: 'melt', value: '2 rows → 4 rows' },
+      { label: 'Index levels', value: '2 (plan, label)' },
+      { label: 'unstack', value: 'plan × label grid', hot: true },
+      { label: 'explode', value: '2 lists → 3 rows' },
+    ],
+    view: () => row(
+      table({ title: 'g.unstack(fill_value=0)', cols: ['billing', 'bug', 'question'], lead: (i) => ['free', 'pro'][i],
+        rows: [[1, 2, 0], [2, 1, 1]], cellTone: (i, j) => (i === 0 && j === 2 ? 'null' : '') }),
+      col(codeBox(PY_RESHAPE, 'python', 'reshape.py'), output(OUT_RESHAPE, { title: 'Output', tone: (i) => (i >= 7 && i <= 10 ? 'hot' : '') })),
+    ),
+  },
+  {
+    label: 'Files & scale',
+    title: 'Reading and writing: options, chunks, SQL, JSON, Parquet, method chains',
+    kind: 'Toolkit',
+    body: [
+      'read_csv takes options that save memory and time: <code>usecols</code> reads only some columns, <code>dtype</code> sets types up front (label as category), <code>parse_dates</code> parses dates, and <code>chunksize</code> reads a file in pieces when it is bigger than memory (the rating total, 19.0, was summed 3 rows at a time).',
+      '<code>pd.read_sql</code> runs a query on a database connection, here SQLite, and <code>read_json(lines=True)</code> reads JSONL. <strong>Parquet</strong> stores columns with their types, compressed: 200,000 rows took 5,870 KB as CSV and 1,918 KB as Parquet, and it reads back much faster.',
+      'Looping with <code>itertuples</code> took 335 ms against 2.4 ms for the vectorised column sum, so loop only when you must (never <code>iterrows</code>, which is slower still). <code>assign</code> and <code>pipe</code> let you write cleaning as one readable chain without temporary variables.',
+    ],
+    example: { title: 'Pick the format', steps: [
+      'Sharing with people or Excel: CSV.',
+      'Big tables between Python steps: Parquet.',
+      'Records for a model or API: JSONL.',
+      'Data already in a database: read_sql with a query.',
+    ] },
+    note: { title: 'In AI', text: 'Training sets and feature tables are usually Parquet on cloud storage; Hugging Face datasets are stored as Parquet too. pandas reads s3:// and gs:// paths directly when the right package is installed.' },
+    plain: [
+      { term: 'chunksize', means: 'Read a file a few rows at a time as an iterator.', everyday: 'Eating a pizza slice by slice.', ai: 'Processing logs bigger than RAM.' },
+      { term: 'Parquet', means: 'A compressed, typed, column-based file format.', everyday: 'A labelled filing cabinet vs a heap of paper.', ai: 'Feature stores, datasets.' },
+      { term: 'method chain', means: 'Steps joined with dots, each returning a new DataFrame.', everyday: 'A recipe written as one list of steps.', ai: 'Readable, re-runnable cleaning.' },
+    ],
+    lines: block(17),
+    facts: [
+      { label: 'Chunked total', value: '19.0' },
+      { label: 'CSV vs Parquet', value: '5,870 vs 1,918 KB', hot: true },
+      { label: 'itertuples', value: '335 ms' },
+      { label: 'Vectorised', value: '2.4 ms' },
+    ],
+    view: () => row(
+      table({ title: '200,000 rows', cols: ['size'], lead: (i) => ['CSV', 'Parquet'][i], rows: [['5,870 KB'], ['1,918 KB']], rowTone: (i) => (i === 1 ? 'keep' : '') }),
+      col(codeBox(PY_FILES, 'python', 'files.py'), output(OUT_FILES, { title: 'Output', tone: (i) => (i === 4 ? 'hot' : i === 5 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about pandas',
+    title: 'Fourteen questions interviewers ask about pandas',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose output proves it.',
@@ -981,11 +1250,11 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'Many interviews give you a small table and ask for the pandas and the SQL. Practise saying both: groupby + agg is GROUP BY, merge is JOIN, a boolean filter is WHERE, and a filter after groupby is HAVING.' },
-    view: () => row(col(...PD_QA.slice(0, 5)), col(...PD_QA.slice(5))),
+    view: () => row(col(...PD_QA.slice(0, 7)), col(...PD_QA.slice(7))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
       'Do each exercise in your own editor before you look at the output. Each starts again from the raw tickets.csv and customers.csv, and the answers were printed by running the solutions (the last part of the code panel) with pandas 3.1 on Python 3.13.',
@@ -994,11 +1263,11 @@ export const lesson: Lesson = {
     example: { title: 'How to practise each one', steps: [
       'Write down how many rows you expect before you run anything.',
       'Write the code without looking at the solution.',
-      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Compare with the output lines for that exercise (they start P1 … P8).',
       'Change one thing and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Build a confusion matrix with pd.crosstab: pretend a model predicted bug for every ticket containing “crash”, billing for “charged”, “refund” or “invoice”, and question otherwise, then compare with the real labels.' },
-    lines: block(14),
+    lines: block(18),
     view: () => row(
       col(...PD_PRACTICE_CARDS),
       col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 3 ? 'drop' : i === 4 ? 'keep' : '') })),
