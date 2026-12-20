@@ -8,6 +8,11 @@
 // Every output below was printed by Python 3.11 with NumPy 1.25 and
 // SymPy 1.14 (run, not typed); the backprop step and the practice ran with
 // NumPy 2.5.5 on Python 3.13.
+//
+// Added in December 2026 after a math gap check: the Jacobian, the Hessian,
+// Taylor approximations and convexity; the softmax + cross-entropy gradient
+// and gradient checking; 3 interview questions and practice 6 to 8, run with
+// NumPy 2.5.5 and SymPy on Python 3.13.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
@@ -44,7 +49,21 @@ for lr in [0.1, 1.1]:
     x = 0.0
     for _ in range(20):
         x -= lr * 2 * (x - 3)    # slope of (x − 3)² is 2(x − 3)
-    print("P5 lr", lr, "x after 20 steps", round(x, 3))`;
+    print("P5 lr", lr, "x after 20 steps", round(x, 3))
+
+# P6. Jacobian of g(x, y) = (x * y, x + y) at (1, 2), by finite differences
+g = lambda v: np.array([v[0] * v[1], v[0] + v[1]])
+v, eps = np.array([1.0, 2.0]), 1e-6
+J = np.column_stack([(g(v + eps * e) - g(v - eps * e)) / (2 * eps) for e in np.eye(2)])
+print("P6", J.round(4).tolist())
+
+# P7. softmax + cross-entropy gradient for logits [0, 0, 0] and true class 2
+z = np.zeros(3); p = np.exp(z) / np.exp(z).sum()
+print("P7", (p - np.eye(3)[2]).round(4).tolist())
+
+# P8. Taylor of ln(1 + h) to second order (h - h²/2) at h = 0.1, against the true value
+h = 0.1
+print("P8", round(h - h * h / 2, 5), round(float(np.log1p(h)), 5))`;
 const OUT_PRACTICE = `P1 rule 6x + 2 = 8 tiny gap 8.0
 P2 chain 3u² · 2 = 54 tiny gap 54.0
 P3 gradient by rule [12, 5] tiny gap [12.0, 5.0]
@@ -52,7 +71,10 @@ P4 x -1 slope 0 curvature -6 -> maximum
 P4 x 1 slope 0 curvature 6 -> minimum
 P4 x³ near 0: -0.001 0 0.001 -> neither (a flat step)
 P5 lr 0.1 x after 20 steps 2.965
-P5 lr 1.1 x after 20 steps -112.013`;
+P5 lr 1.1 x after 20 steps -112.013
+P6 [[2.0, 1.0], [1.0, 1.0]]
+P7 [0.3333, 0.3333, -0.6667]
+P8 0.095 0.09531`;
 
 // ---------------------------------------------------------------- code panel
 const code = `import numpy as np
@@ -100,6 +122,37 @@ w = w - lr * dL_dw             # 0.5 -> 0.712, loss 0.0723 -> 0.0317
 dx = 0.5
 mid = np.arange(0, 3, dx) + dx / 2
 (f(mid) * dx).sum()            # 8.9375, exact 9
+
+# Jacobian, Hessian, Taylor
+import numpy as np, sympy as sp
+x, y = sp.symbols('x y')
+g = sp.Matrix([x * y, sp.sin(x) + y ** 2])              # 2 inputs -> 2 outputs
+J = g.jacobian([x, y])                                   # every output's slope for every input
+print(J.tolist(), J.subs({x: 0, y: 2}).tolist())
+f = x ** 2 + x * y + 2 * y ** 2                          # a bowl-shaped loss
+H = sp.hessian(f, (x, y))                                # second derivatives: the curvature
+print(H.tolist(), [round(float(v), 3) for v in H.eigenvals()])   # all positive -> convex bowl
+print(sp.diff(x ** 2 * sp.sin(x), x), '|', sp.simplify(sp.diff(sp.exp(x) / (1 + sp.exp(x)), x)))   # product rule | quotient rule
+h = np.array([0.1, 0.5, 1.0])
+for n, approx in [(1, 1 + h), (2, 1 + h + h ** 2 / 2)]:   # Taylor: e^h near 0
+    print('order', n, (np.exp(h) - approx).round(4).tolist())
+
+# softmax + cross-entropy gradient, and a gradient check
+import numpy as np
+z = np.array([2.0, 1.0, 0.1]); y = np.array([0.0, 1.0, 0.0])      # logits, true class 1
+def loss(z):
+    p = np.exp(z - z.max()); p /= p.sum()
+    return -np.log(p @ y)
+p = np.exp(z - z.max()); p /= p.sum()
+analytic = p - y                                                    # the famous result: softmax + cross-entropy
+eps = 1e-5
+numeric = np.array([(loss(z + eps * e) - loss(z - eps * e)) / (2 * eps) for e in np.eye(3)])
+print(p.round(4), round(loss(z), 4))
+print(analytic.round(4), numeric.round(4))
+print('relative error %.1e' % (np.linalg.norm(analytic - numeric) / np.linalg.norm(analytic + numeric)))
+s = lambda t: 1 / (1 + np.exp(-t))
+t = np.array([-4.0, 0.0, 4.0])
+print((s(t) * (1 - s(t))).round(4), ((s(t + eps) - s(t - eps)) / (2 * eps)).round(4))   # sigmoid' = s(1 - s)
 
 # practice: solutions (each runs on its own)
 ${PY_PRACTICE}`;
@@ -260,6 +313,44 @@ const OUT_AREA = `[0.25 0.75 1.25 1.75 2.25 2.75]
 8.999975`;
 
 // ---------------------------------------------------------------- interview and practice
+// added in December 2026 after a gap check (Python 3.13, NumPy 2.5.5, SciPy 1.18.1, SymPy)
+const PY_JAC = `import numpy as np, sympy as sp
+x, y = sp.symbols('x y')
+g = sp.Matrix([x * y, sp.sin(x) + y ** 2])              # 2 inputs -> 2 outputs
+J = g.jacobian([x, y])                                   # every output's slope for every input
+print(J.tolist(), J.subs({x: 0, y: 2}).tolist())
+f = x ** 2 + x * y + 2 * y ** 2                          # a bowl-shaped loss
+H = sp.hessian(f, (x, y))                                # second derivatives: the curvature
+print(H.tolist(), [round(float(v), 3) for v in H.eigenvals()])   # all positive -> convex bowl
+print(sp.diff(x ** 2 * sp.sin(x), x), '|', sp.simplify(sp.diff(sp.exp(x) / (1 + sp.exp(x)), x)))   # product rule | quotient rule
+h = np.array([0.1, 0.5, 1.0])
+for n, approx in [(1, 1 + h), (2, 1 + h + h ** 2 / 2)]:   # Taylor: e^h near 0
+    print('order', n, (np.exp(h) - approx).round(4).tolist())`;
+const OUT_JAC = `[[y, x], [cos(x), 2*y]] [[2, 0], [1, 4]]
+[[2, 1], [1, 4]] [1.586, 4.414]
+x**2*cos(x) + 2*x*sin(x) | exp(x)/(exp(2*x) + 2*exp(x) + 1)
+order 1 [0.0052, 0.1487, 0.7183]
+order 2 [0.0002, 0.0237, 0.2183]`;
+const PY_SMGRAD = `import numpy as np
+z = np.array([2.0, 1.0, 0.1]); y = np.array([0.0, 1.0, 0.0])      # logits, true class 1
+def loss(z):
+    p = np.exp(z - z.max()); p /= p.sum()
+    return -np.log(p @ y)
+p = np.exp(z - z.max()); p /= p.sum()
+analytic = p - y                                                    # the famous result: softmax + cross-entropy
+eps = 1e-5
+numeric = np.array([(loss(z + eps * e) - loss(z - eps * e)) / (2 * eps) for e in np.eye(3)])
+print(p.round(4), round(loss(z), 4))
+print(analytic.round(4), numeric.round(4))
+print('relative error %.1e' % (np.linalg.norm(analytic - numeric) / np.linalg.norm(analytic + numeric)))
+s = lambda t: 1 / (1 + np.exp(-t))
+t = np.array([-4.0, 0.0, 4.0])
+print((s(t) * (1 - s(t))).round(4), ((s(t + eps) - s(t - eps)) / (2 * eps)).round(4))   # sigmoid' = s(1 - s)`;
+const OUT_SMGRAD = `[0.659  0.2424 0.0986] 1.417
+[ 0.659  -0.7576  0.0986] [ 0.659  -0.7576  0.0986]
+relative error 4.4e-12
+[0.0177 0.25   0.0177] [0.0177 0.25   0.0177]`;
+
 const card = (head: string, html: string, tone: Tone = '') =>
   `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
 
@@ -274,6 +365,9 @@ const CA_QA = [
   card('8. How do you tell a minimum from a maximum?', 'At both the slope is 0. The second derivative tells them apart: positive means curving up, a minimum; negative means a maximum. x³ − 3x has a maximum at −1 and a minimum at 1 (practice 4). In many dimensions, a flat point that curves up one way and down another is a saddle point.'),
   card('9. What is a gradient check?', 'Compare the slope from your formula with a tiny-gap estimate, (L(w + h) − L(w)) / h. On the neuron both gave −0.2115 (step 10). It catches wrong derivatives in hand-written layers.'),
   card('10. Which derivatives should you know by heart?', 'xⁿ → n·xⁿ⁻¹, eˣ → eˣ, ln x → 1/x (step 5); sigmoid σ → σ(1 − σ) (step 9); ReLU → 1 for x > 0, else 0; (p − t)² → 2(p − t). And the integral is the area under a curve, used for probabilities and AUC (step 11).'),
+  card('11. What are the Jacobian and the Hessian?', 'The Jacobian is the matrix of first derivatives of several outputs with respect to several inputs; backprop chains Jacobians. The Hessian is the matrix of second derivatives of one output; its eigenvalues tell you the curvature: all positive means a convex bowl, mixed means a saddle (step 12).'),
+  card('12. What is the gradient of softmax followed by cross-entropy?', 'p − y: predicted probabilities minus the one-hot label. For logits [2, 1, 0.1] and true class 1 it is [0.659, −0.758, 0.099] (step 13).'),
+  card('13. How do you check that a gradient is right?', 'Finite differences: (loss(x + ε) − loss(x − ε)) / 2ε for each input, then compare with your formula by relative error. Here it was 4.4e−12; above about 1e−5 usually means a bug (step 13).'),
 ];
 
 const CA_PRACTICE = [
@@ -282,7 +376,10 @@ const CA_PRACTICE = [
   card('3. Partial derivatives', 'g(x, y) = x²y + y. Find both partial derivatives at (2, 3), then check them with tiny gaps.'),
   card('4. Minimum, maximum or neither?', 'f(x) = x³ − 3x. Find where the slope is 0 and use the second derivative to say which is which. Then look at x³ near 0: why is it neither?'),
   card('5. Gradient descent on a parabola', 'Minimise (x − 3)² from x = 0 for 20 steps with learning rates 0.1 and 1.1. Where does each end up, and why?'),
-  card('6. Say it out loud', 'Explain to a web developer, with no symbols, how a network learns from one wrong answer: forward, loss, backward, update.', 'keep'),
+  card('6. A Jacobian', 'Find the Jacobian of g(x, y) = (xy, x + y) at (1, 2) with finite differences.'),
+  card('7. p − y', 'Logits [0, 0, 0] and true class 2. What is the softmax + cross-entropy gradient?'),
+  card('8. Taylor', 'Approximate ln(1 + h) at h = 0.1 with h − h²/2 and compare with the true value.'),
+  card('9. Say it out loud', 'Explain to a web developer, with no symbols, how a network learns from one wrong answer: forward, loss, backward, update.', 'keep'),
 ];
 
 // ---------------------------------------------------------------- data
@@ -835,8 +932,76 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Jacobian & Hessian',
+    title: 'Jacobian, Hessian, Taylor and convexity',
+    kind: 'Concept',
+    body: [
+      'When a function has several outputs, the <strong>Jacobian</strong> collects every output’s slope for every input in a matrix. For g(x, y) = (xy, sin x + y²) it is [[y, x], [cos x, 2y]], which at (0, 2) is [[2, 0], [1, 4]]. Backprop multiplies Jacobians layer by layer; that is the chain rule for vectors.',
+      'The <strong>Hessian</strong> holds the second derivatives, the curvature. For the loss x² + xy + 2y² it is [[2, 1], [1, 4]] with eigenvalues 1.586 and 4.414, all positive, so the surface is a bowl: <strong>convex</strong>, with one minimum. Mixed-sign eigenvalues mean a saddle point. The product rule gives d(x² sin x) = x² cos x + 2x sin x, and the quotient rule turns eˣ/(1 + eˣ) into the sigmoid’s slope.',
+      'A <strong>Taylor</strong> approximation builds a function near a point from its slopes: eʰ ≈ 1 + h is off by 0.0052 at h = 0.1, and adding h²/2 cuts the error to 0.0002. Gradient descent trusts the first-order version for a small step, which is why big learning rates fail.',
+    ],
+    example: { title: 'Hessian of x² + xy + 2y²', steps: [
+      '∂²/∂x² = 2, ∂²/∂y² = 4, ∂²/∂x∂y = 1.',
+      'H = [[2, 1], [1, 4]].',
+      'Eigenvalues 1.586 and 4.414: both positive.',
+      'So the loss is a convex bowl with a single minimum.',
+    ] },
+    note: { title: 'In AI', text: 'Neural-network losses are not convex, but near a good minimum they look like a bowl. Optimisers like Adam use a rough per-weight estimate of curvature, and the gap between large and small Hessian eigenvalues is why some directions train much slower than others (01 Optimization).' },
+    plain: [
+      { term: 'Jacobian', means: 'The matrix of every output’s derivative for every input.', everyday: 'A table of how each dial moves each gauge.', ai: 'Backprop through a layer.' },
+      { term: 'Hessian', means: 'The matrix of second derivatives: curvature.', everyday: 'How sharply a road bends.', ai: 'Convexity, Newton’s method.' },
+      { term: 'Taylor approximation', means: 'A function written near a point using its slopes.', everyday: 'Guessing tomorrow’s price from today’s price and trend.', ai: 'Why small steps work.' },
+    ],
+    lines: span(code, '# Jacobian, Hessian, Taylor', "print('order', n"),
+    facts: [
+      { label: 'Jacobian at (0, 2)', value: '[[2, 0], [1, 4]]' },
+      { label: 'Hessian eigenvalues', value: '1.586, 4.414', hot: true },
+      { label: 'Convex?', value: 'yes: all positive' },
+      { label: 'Taylor error at 0.1', value: '0.0052 → 0.0002' },
+    ],
+    view: () => row(
+      table({ title: 'Taylor for eʰ: error', cols: ['h = 0.1', 'h = 0.5', 'h = 1'], lead: (i) => ['1 + h', '1 + h + h²/2'][i],
+        rows: [['0.0052', '0.1487', '0.7183'], ['0.0002', '0.0237', '0.2183']], rowTone: (i) => (i === 1 ? 'keep' : '') }),
+      col(codeBox(PY_JAC, 'python', 'jacobian_hessian.py'), output(OUT_JAC, { title: 'Output', tone: (i) => (i === 1 ? 'hot' : i === 4 ? 'keep' : '') })),
+    ),
+  },
+  {
+    label: 'Softmax gradient',
+    title: 'The softmax + cross-entropy gradient, and checking any gradient',
+    kind: 'Why it matters',
+    body: [
+      'Almost every classifier ends with softmax and cross-entropy, and their combined gradient is very simple: <strong>p − y</strong>, the predicted probabilities minus the one-hot truth. For logits [2, 1, 0.1] and true class 1, p = [0.659, 0.242, 0.099] and the gradient is [0.659, −0.758, 0.099]: push the true class up, the others down.',
+      'Always <strong>check a gradient you derive</strong> with finite differences: nudge each input by a tiny ε both ways and divide the change in loss by 2ε. The two answers matched to a relative error of 4.4e−12. Anything above about 1e−5 usually means a bug.',
+      'The same check confirms the sigmoid’s slope σ(1 − σ): 0.25 at 0 and 0.0177 at ±4, which is why sigmoids in deep networks make gradients vanish (step 9).',
+    ],
+    example: { title: 'Gradient check', steps: [
+      'Compute the gradient by your formula.',
+      'For each input, (loss(x + ε) − loss(x − ε)) / 2ε.',
+      'Relative error = |a − n| / |a + n|.',
+      'Under 1e−7 great; over 1e−5 look for a bug.',
+    ] },
+    note: { title: 'In AI', text: 'Frameworks fuse softmax and cross-entropy into one function (CrossEntropyLoss) for exactly this reason: the combined gradient p − y is simple and numerically stable, while computing them separately can overflow (06 PyTorch, losses).' },
+    plain: [
+      { term: 'p − y', means: 'Gradient of cross-entropy with softmax: predictions minus truth.', everyday: 'How far each guess was from the answer.', ai: 'Every classifier’s last layer.' },
+      { term: 'finite difference', means: 'Estimate a slope by nudging the input a tiny bit.', everyday: 'Test-driving a slope by taking one step.', ai: 'Gradient checking.' },
+      { term: 'relative error', means: 'Difference scaled by size.', everyday: '1 rupee off on 10 vs on 10,000.', ai: '4.4e−12 here.' },
+    ],
+    lines: span(code, '# softmax + cross-entropy gradient', 'sigmoid'),
+    facts: [
+      { label: 'p', value: '[0.659, 0.242, 0.099]' },
+      { label: 'Gradient p − y', value: '[0.659, −0.758, 0.099]', hot: true },
+      { label: 'Check, relative error', value: '4.4e−12' },
+      { label: 'Sigmoid slope at 0', value: '0.25' },
+    ],
+    view: () => row(
+      table({ title: 'logits [2, 1, 0.1], true class 1', cols: ['p', 'y', 'p − y'], lead: (i) => 'class ' + i,
+        rows: [['0.659', '0', '0.659'], ['0.242', '1', '−0.758'], ['0.099', '0', '0.099']], rowTone: (i) => (i === 1 ? 'keep' : '') }),
+      col(codeBox(PY_SMGRAD, 'python', 'softmax_grad.py'), output(OUT_SMGRAD, { title: 'Output', tone: (i) => (i === 1 ? 'hot' : i === 2 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about calculus for AI',
+    title: 'Thirteen questions interviewers ask about calculus for AI',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
@@ -849,11 +1014,11 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'The gradient points uphill. Gradient descent subtracts it: w ← w − lr · gradient. Saying “we move along the gradient” is a classic slip.' },
-    view: () => row(col(...CA_QA.slice(0, 5)), col(...CA_QA.slice(5))),
+    view: () => row(col(...CA_QA.slice(0, 7)), col(...CA_QA.slice(7))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
       'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (the last part of the code panel); they run on their own.',
@@ -862,11 +1027,11 @@ export const lesson: Lesson = {
     example: { title: 'How to practise each one', steps: [
       'Write down what you expect before you run anything.',
       'Work it out by hand, then check with the tiny-gap slope.',
-      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Compare with the output lines for that exercise (they start P1 … P8).',
       'Change one number and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Add a second neuron to step 10: p = σ(w₂ · σ(w₁x + b₁) + b₂). Write dL/dw₁ with the chain rule, check it with a tiny gap, and watch how much smaller it is than dL/dw₂.' },
-    lines: span(code, '# practice', 'P5 lr'),
+    lines: span(code, '# practice', 'print("P8"'),
     view: () => row(
       col(...CA_PRACTICE),
       col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 6 ? 'keep' : i === 7 ? 'drop' : '') })),
