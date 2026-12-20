@@ -11,7 +11,11 @@
 // real providers, so replies are fixed in code. The tiny embedding class,
 // the failure rate and the shop data are made up (marked there). Timings
 // come from one run and will differ on your machine. Snippets share a
-// session.
+// session.//
+// Added in December 2026 after a gap check: a toolkit step (stream and
+// astream, trim_messages, per-session history) and practice 6 to 8, run with
+// the same versions and scripted fake models.
+
 import { lineOf } from '../lines';
 import type { Lesson } from '../types';
 import { callout, code as codeBox, col, output, row, table, type Tone } from '../views';
@@ -239,16 +243,65 @@ print(f'P4 cost a day without a cache {1000 * 0.002:.2f} dollars, with a cache {
 
 # P5. An agent answers in 2 model calls and 1 tool call; the limit is 3 model calls. Does a question that needs 3 tool calls finish?
 needed_model_calls = 3 + 1                          # one call before each tool call, plus one to write the answer
-print(f'P5 needs {needed_model_calls} model calls, limit 3 -> finishes: {needed_model_calls <= 3}')`;
+print(f'P5 needs {needed_model_calls} model calls, limit 3 -> finishes: {needed_model_calls <= 3}')
+
+# P6. a chat keeps 40 turns (80 messages) of about 60 tokens each, plus a 300-token system prompt; the window allows 4,000. How many recent messages fit?
+print("P6", (4000 - 300) // 60, "messages, about", (4000 - 300) // 120, "turns")
+
+# P7. time to first token: 0.4 s, then 25 tokens per second for a 200-token answer. When does a streamed reader see text, and when is it done?
+print("P7 first text at %.1f s, done at %.1f s (without streaming: nothing until %.1f s)" % (0.4, 0.4 + 200 / 25, 0.4 + 200 / 25))
+
+# P8. every call re-sends all earlier turns: call n sends n turns. Tokens per 10-turn chat at 120 tokens a turn
+print("P8", sum(120 * n for n in range(1, 11)), "tokens per chat, vs", 120 * 10, "if nothing were re-sent")`;
 const LCH_OUT_PRACTICE = String.raw`P1 missing: ['language']
 P2 framework share of the time: 0.033%
 P3 tries 1: 80.0%
 P3 tries 2: 96.0%
 P3 tries 3: 99.2%
 P4 cost a day without a cache 2.00 dollars, with a cache 0.80 dollars
-P5 needs 4 model calls, limit 3 -> finishes: False`;
+P5 needs 4 model calls, limit 3 -> finishes: False
+P6 61 messages, about 30 turns
+P7 first text at 0.4 s, done at 8.4 s (without streaming: nothing until 8.4 s)
+P8 6600 tokens per chat, vs 1200 if nothing were re-sent`;
 
 // ---------------------------------------------------------------- code panel
+// toolkit additions, December 2026 (see the header)
+const PY_STREAM = String.raw`import asyncio
+from langchain_core.language_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, trim_messages
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+fake = GenericFakeChatModel(messages=iter([AIMessage(content='Your order 4471 ships on Friday.')]))
+chunks = [c.content for c in fake.stream('when does my order ship?')]     # tokens as they arrive
+print(len(chunks), chunks[:6])
+async def collect():
+    fake2 = GenericFakeChatModel(messages=iter([AIMessage(content='Refunds take 5 days.')]))
+    return [c.content async for c in fake2.astream('refund?')]          # the same, inside async code (FastAPI)
+print(asyncio.run(collect()))
+history = [SystemMessage('You are a shop assistant.')] + [m for i in range(1, 7) for m in (HumanMessage(f'question {i}'), AIMessage(f'answer {i}'))]
+short = trim_messages(history, strategy='last', token_counter=len, max_tokens=5, include_system=True, start_on='human')
+print(len(history), '->', [m.content for m in short])
+# chat memory: keep each session's messages, trim before every call
+# (RunnableWithMessageHistory is deprecated in LangChain 1.x; agents use LangGraph checkpointers, 12 LangGraph)
+store = {}
+prompt = ChatPromptTemplate.from_messages([('system', 'You are a shop assistant.'), MessagesPlaceholder('history'), ('human', '{question}')])
+bot = GenericFakeChatModel(messages=iter([AIMessage(content='Hi Sara!'), AIMessage(content='Your name is Sara.'), AIMessage(content='I do not know your name yet.')]))
+def chat(session_id, question):
+    past = trim_messages(store.get(session_id, []), strategy='last', token_counter=len, max_tokens=20, start_on='human')
+    reply = (prompt | bot).invoke({'history': past, 'question': question})
+    store[session_id] = store.get(session_id, []) + [HumanMessage(question), reply]
+    return reply.content, len(past)
+for sid, q in [('s1', 'I am Sara'), ('s1', 'what is my name?'), ('s2', 'what is my name?')]:
+    text, n_past = chat(sid, q)
+    print('%s %-17s past messages sent: %d -> %s' % (sid, q, n_past, text))   # replies are scripted; the history is real
+print({k: len(v) for k, v in store.items()})`;
+const OUT_STREAM = String.raw`11 ['Your', ' ', 'order', ' ', '4471', ' ']
+['Refunds', ' ', 'take', ' ', '5', ' ', 'days.']
+13 -> ['You are a shop assistant.', 'question 5', 'answer 5', 'question 6', 'answer 6']
+s1 I am Sara         past messages sent: 0 -> Hi Sara!
+s1 what is my name?  past messages sent: 2 -> Your name is Sara.
+s2 what is my name?  past messages sent: 0 -> I do not know your name yet.
+{'s1': 4, 's2': 2}`;
+
 const PARTS = [
   ['chat models', PY_MODEL],
   ['prompt templates', PY_PROMPT],
@@ -260,6 +313,7 @@ const PARTS = [
   ['retrieval', PY_RAG],
   ['retries, fallbacks and caching', PY_RELY],
   ['callbacks and overhead', PY_TRACE],
+  ['streaming and chat history', PY_STREAM],
   ['practice: solutions', LCH_PY_PRACTICE],
 ];
 const code = PARTS.map(([t, src], i) => `# ${i + 1}. ${t}\n${src}`).join('\n\n');
@@ -286,6 +340,8 @@ const LCH_QA = [
   card('8. How do you build RAG with LangChain?', 'Load documents, split them with a text splitter, embed the chunks, store them in a vector store and turn it into a retriever. Then pipe the question through the retriever into a prompt and the model. In step 8 the policy became 3 chunks, the delivery question found the delivery chunk first, and the prompt got the 2 closest chunks. Check the chunks: the heading Returns ended up at the end of the delivery chunk.'),
   card('9. How do you make chains reliable?', 'with_retry retries a step on errors; with_fallbacks switches to a backup step, such as another provider. With a 30% failure rate, no retry answered 67.3%, 3 tries 97.9%, and 3 tries plus a backup 100%, with 29 answers from the backup (step 9). A cache skips repeated questions: 6 questions with 2 different ones needed 2 model calls. Also set time limits and log which path ran.'),
   card('10. How do you see what a chain did, and when would you not use LangChain?', 'Callbacks fire on every step, so you can count, log or trace runs; LangSmith and other tools build on them. One agent run had 4 chain steps, 2 model calls and 1 tool call (step 10). The framework added about 0.4 ms per call in our run, small next to a model call. Skip LangChain for one simple call, where the provider SDK is enough, or when the team wants full control over every request; use it when you need many providers, tools, retrieval or agents quickly.'),
+  card('11. How do you stream an LLM answer with LangChain?', 'Call stream (or astream inside async code) on the model or the whole chain; each chunk is a piece of the message as it is generated, which you forward to the client as server-sent events. Every Runnable has invoke, batch, stream and their async versions (step 11).'),
+  card('12. How do you give a chatbot memory without overflowing the context?', 'Store messages per session id, trim them with trim_messages by tokens while keeping the system message, summarise older turns, and save each new turn. For agents, use a LangGraph checkpointer with a thread_id; RunnableWithMessageHistory is deprecated in LangChain 1.x (step 11).'),
 ];
 
 const LCH_PRACTICE_CARDS = [
@@ -294,6 +350,9 @@ const LCH_PRACTICE_CARDS = [
   card('P3. Retries', 'A model call fails 20% of the time, independently each try. What is the chance that it works with 1, 2 and 3 tries?'),
   card('P4. Caching', 'You get 1,000 questions a day and 60% repeat earlier ones. Each model call costs 0.002 dollars. What is the daily cost without and with a cache?'),
   card('P5. Call limits', 'An agent needs one model call before each tool call and one to write the answer. The limit is 3 model calls. Does a question that needs 3 tool calls finish?'),
+  card('P6. History budget', 'Messages average 60 tokens, the system prompt is 300 and the budget is 4,000. How many recent messages fit?'),
+  card('P7. Streaming speed', 'First token after 0.4 s, then 25 tokens a second for a 200-token answer. When does a streamed reader see text, and when is the answer done?'),
+  card('P8. Re-sent history', 'Each turn is 120 tokens and every call re-sends all earlier turns. How many tokens does a 10-turn chat send in total?'),
   card('Say it out loud', 'In one minute: “We call OpenAI directly today. Should we move to LangChain, and what would it give us?”', 'keep'),
 ];
 
@@ -648,8 +707,42 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Streaming & memory',
+    title: 'Streaming tokens, and keeping chat history within the window',
+    kind: 'Toolkit',
+    body: [
+      '<code>model.stream(…)</code> yields the answer in pieces as the model writes it: 11 chunks for “Your order 4471 ships on Friday.” Inside async code such as a FastAPI endpoint, use <code>astream</code> with <code>async for</code>. Every Runnable, chains included, has stream, astream, batch and abatch as well as invoke (step 3).',
+      'A chat model remembers nothing between calls; you send the history each time. <code>trim_messages</code> keeps it within budget: from 13 messages it kept the system message plus the last 2 turns, starting on a human message so a reply never appears without its question.',
+      'Keep one history per session id. Session s1 sent 2 earlier messages with its second question; session s2 sent none. The replies here are scripted by the fake model; the history handling is real. In LangChain 1.x, RunnableWithMessageHistory is deprecated, and agents keep memory with LangGraph checkpointers and a thread_id (12 LangGraph).',
+    ],
+    example: { title: 'A chat endpoint', steps: [
+      'Load the session’s messages by id.',
+      'Trim to the budget, keeping the system message.',
+      'astream the reply to the browser (14 Streaming Responses).',
+      'Save the question and the full reply to the session.',
+    ] },
+    note: { title: 'Watch out', text: 'Cost grows with every turn, because the whole history is sent again each time (practice 8). Trim by tokens, summarise old turns (11 Agent Memory), and never let one user’s session id read another user’s history.' },
+    plain: [
+      { term: 'stream / astream', means: 'Get the answer in pieces as it is written.', everyday: 'Reading a live text message as it is typed.', ai: 'Faster first words.' },
+      { term: 'trim_messages', means: 'Cut history to a budget by tokens or count.', everyday: 'Keeping only the last few pages of notes.', ai: 'Fits the context window.' },
+      { term: 'session id', means: 'The key that separates conversations.', everyday: 'A ticket number at a counter.', ai: 'thread_id in LangGraph.' },
+    ],
+    lines: part(11),
+    facts: [
+      { label: 'Streamed chunks', value: '11' },
+      { label: 'History', value: '13 → 5 messages', hot: true },
+      { label: 's1, 2nd question', value: '2 past messages sent' },
+      { label: 's2', value: '0 past messages' },
+    ],
+    view: () => row(
+      table({ title: 'trim_messages, last, budget 5', cols: ['kept'], lead: (i) => ['system', 'question 5', 'answer 5', 'question 6', 'answer 6'][i],
+        rows: [['always'], ['yes'], ['yes'], ['yes'], ['yes']], rowTone: (i) => (i === 0 ? 'hot' : 'keep') }),
+      col(codeBox(PY_STREAM, 'python', 'stream_memory.py'), output(OUT_STREAM, { title: 'Output', tone: (i) => (i === 2 ? 'hot' : i === 4 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about LangChain',
+    title: 'Twelve questions interviewers ask about LangChain',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
@@ -662,24 +755,24 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'For an applied role, describe one app you would build with it: which provider package, the prompt template, the schema for structured output, the tools and their checks, middleware for limits and approvals, the retriever, retry and fallback settings, and how you trace runs.' },
-    view: () => row(col(...LCH_QA.slice(0, 5)), col(...LCH_QA.slice(5))),
+    view: () => row(col(...LCH_QA.slice(0, 6)), col(...LCH_QA.slice(6))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
-      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (part 11 of the code panel), which need no imports.',
-      'Exercise 1 is templates; 2 is framework overhead; 3 is retries; 4 is caching; 5 is call limits.',
+      'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (part 12 of the code panel), which need no imports.',
+      'Exercise 1 is templates; 2 is framework overhead; 3 is retries; 4 is caching; 5 is call limits; 6 is history budget; 7 is streaming; 8 is re-sent history.',
     ],
     example: { title: 'How to practise each one', steps: [
       'Predict the output before you run your code.',
       'Write the code without looking at the solution.',
-      'Compare with the P1 to P5 lines.',
+      'Compare with the P1 to P8 lines.',
       'Change one number or row and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Rebuild a feature from your own work with LangChain, such as a WhatsApp order assistant: a template for the shop’s tone, an Order schema with structured output, tools for stock and delivery status, create_agent with a call limit and approval before refunds, a retriever over the shop policy, a fallback provider, and a callback that logs each run to MongoDB.' },
-    lines: part(11),
+    lines: part(12),
     view: () => row(
       col(...LCH_PRACTICE_CARDS),
       col(
