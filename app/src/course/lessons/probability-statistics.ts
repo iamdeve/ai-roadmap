@@ -9,6 +9,12 @@
 // with its output. Every output below was printed by Python 3.11 with
 // NumPy 1.25 (run, not typed); the A/B test step and the practice ran with
 // NumPy 2.5.5 and SciPy 1.18.1 on Python 3.13.
+//
+// Added in December 2026 after a math gap check: the common distributions
+// (Bernoulli, binomial, Poisson, uniform, categorical, normal, z-scores);
+// entropy, KL divergence, MLE and MAP, perplexity and the bootstrap; 3
+// interview questions and practice 6 to 8, run with NumPy 2.5.5 and SciPy
+// 1.18.1 on Python 3.13.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
@@ -42,7 +48,18 @@ for n in [1, 25, 100]:
 for right, n in [(85, 100), (850, 1000)]:
     acc = right / n
     half = 1.96 * np.sqrt(acc * (1 - acc) / n)
-    print("P5", right, "of", n, "->", acc, "+/-", round(half, 3))`;
+    print("P5", right, "of", n, "->", acc, "+/-", round(half, 3))
+
+# P6. Binomial: exactly 2 heads in 5 fair flips; Poisson: no tickets in an hour when the mean is 2
+from math import comb, exp
+print("P6", comb(5, 2) / 2 ** 5, round(exp(-2), 4))
+
+# P7. KL(P || Q) for P = [0.5, 0.5], Q = [0.9, 0.1], in nats
+P, Q = np.array([0.5, 0.5]), np.array([0.9, 0.1])
+print("P7", round(float((P * np.log(P / Q)).sum()), 4))
+
+# P8. a model's average cross-entropy is 2.0 nats per token: its perplexity
+print("P8", round(float(np.exp(2.0)), 2))`;
 const OUT_PRACTICE = `P1 expected win 3.5 expected profit -0.5
 P2 P(sick | positive) 0.167
 P3 pass@1 0.6
@@ -52,7 +69,10 @@ P4 n 1 std of the mean 1.999 rule 2/sqrt(n) 2.0
 P4 n 25 std of the mean 0.4 rule 2/sqrt(n) 0.4
 P4 n 100 std of the mean 0.201 rule 2/sqrt(n) 0.2
 P5 85 of 100 -> 0.85 +/- 0.07
-P5 850 of 1000 -> 0.85 +/- 0.022`;
+P5 850 of 1000 -> 0.85 +/- 0.022
+P6 0.3125 0.1353
+P7 0.5108
+P8 7.39`;
 
 // ---------------------------------------------------------------- code panel
 const code = `import numpy as np
@@ -98,6 +118,46 @@ probs = np.exp(logits) / np.exp(logits).sum()
 
 # cross-entropy: the loss is -log P(right answer)
 -np.log(probs[0])                  # 0.488
+
+# distributions
+import numpy as np
+from scipy import stats
+rng = np.random.default_rng(0)
+print('Bernoulli(0.3): P(1) %.1f, mean %.1f, var %.2f' % (stats.bernoulli(0.3).pmf(1), stats.bernoulli(0.3).mean(), stats.bernoulli(0.3).var()))
+b = stats.binom(n=10, p=0.3)                       # successes in 10 tries, e.g. 10 emails, 30 percent opened
+print('Binomial(10, 0.3): P(3) %.3f, P(at least 5) %.3f, mean %.1f' % (b.pmf(3), 1 - b.cdf(4), b.mean()))
+po = stats.poisson(mu=4)                           # events per interval, e.g. 4 support tickets an hour
+print('Poisson(4): P(0) %.3f, P(2) %.3f, P(more than 8) %.4f' % (po.pmf(0), po.pmf(2), 1 - po.cdf(8)))
+print('Uniform(0, 10): mean %.1f, var %.2f' % (stats.uniform(0, 10).mean(), stats.uniform(0, 10).var()))
+draws = rng.choice(['bug', 'billing', 'question'], size=10000, p=[0.5, 0.3, 0.2])   # categorical
+print('Categorical counts', {k: int((draws == k).sum()) for k in ['bug', 'billing', 'question']})
+n = stats.norm(loc=170, scale=10)                  # heights in cm
+print('Normal: within 1, 2, 3 sd: %.3f %.3f %.3f' % tuple(n.cdf(170 + k * 10) - n.cdf(170 - k * 10) for k in (1, 2, 3)))
+print('z-score of 195 cm: %.1f, taller than %.1f percent' % ((195 - 170) / 10, 100 * n.cdf(195)))
+
+# entropy, KL, MLE and MAP, perplexity, bootstrap
+import numpy as np
+def H(p): p = np.asarray(p); return float(-(p[p > 0] * np.log2(p[p > 0])).sum()) + 0.0   # entropy in bits
+print('entropy: fair coin %.2f, 90/10 coin %.2f, sure thing %.2f, fair die %.2f' % (H([.5, .5]), H([.9, .1]), H([1.0]), H([1 / 6] * 6)))
+P = np.array([0.7, 0.2, 0.1]); Q = np.array([0.5, 0.3, 0.2])
+KL = lambda p, q: float((p * np.log(p / q)).sum())                                   # in nats
+CE = lambda p, q: float(-(p * np.log(q)).sum())
+Hn = lambda p: float(-(p * np.log(p)).sum())
+print('KL(P||Q) %.4f  KL(Q||P) %.4f  (not symmetric)' % (KL(P, Q), KL(Q, P)))
+print('cross-entropy %.4f = entropy %.4f + KL %.4f' % (CE(P, Q), Hn(P), KL(P, Q)))
+flips = np.array([1, 1, 0, 1, 1, 0, 1, 1, 1, 0])                                     # 7 heads in 10
+grid = np.linspace(0.01, 0.99, 99)
+loglik = flips.sum() * np.log(grid) + (len(flips) - flips.sum()) * np.log(1 - grid)
+print('MLE of p: %.2f (= heads / flips = %.2f)' % (grid[loglik.argmax()], flips.mean()))
+a, b = 2, 2                                                                          # a Beta(2, 2) prior: "probably near fair"
+print('MAP with prior: %.3f, pulled toward 0.5' % ((flips.sum() + a - 1) / (len(flips) + a + b - 2)))
+token_probs = np.array([0.5, 0.25, 0.8, 0.1])                                        # model's probability of each true next token
+ce = -np.log(token_probs).mean()
+print('cross-entropy %.3f nats, perplexity %.2f' % (ce, np.exp(ce)))
+rng = np.random.default_rng(1)
+acc = rng.random(200) < 0.82                                                         # 200 test answers, about 82 percent right
+boots = [rng.choice(acc, size=len(acc), replace=True).mean() for _ in range(2000)]
+print('accuracy %.3f, bootstrap 95 percent interval %.3f to %.3f' % (acc.mean(), *np.percentile(boots, [2.5, 97.5])))
 
 # practice: solutions (each runs on its own)
 ${PY_PRACTICE}`;
@@ -294,6 +354,58 @@ const CE: { p: number; loss: number; tone: Tone }[] = [
 ];
 
 // ---------------------------------------------------------------- interview and practice
+// added in December 2026 after a gap check (Python 3.13, NumPy 2.5.5, SciPy 1.18.1, SymPy)
+const PY_DIST = `import numpy as np
+from scipy import stats
+rng = np.random.default_rng(0)
+print('Bernoulli(0.3): P(1) %.1f, mean %.1f, var %.2f' % (stats.bernoulli(0.3).pmf(1), stats.bernoulli(0.3).mean(), stats.bernoulli(0.3).var()))
+b = stats.binom(n=10, p=0.3)                       # successes in 10 tries, e.g. 10 emails, 30 percent opened
+print('Binomial(10, 0.3): P(3) %.3f, P(at least 5) %.3f, mean %.1f' % (b.pmf(3), 1 - b.cdf(4), b.mean()))
+po = stats.poisson(mu=4)                           # events per interval, e.g. 4 support tickets an hour
+print('Poisson(4): P(0) %.3f, P(2) %.3f, P(more than 8) %.4f' % (po.pmf(0), po.pmf(2), 1 - po.cdf(8)))
+print('Uniform(0, 10): mean %.1f, var %.2f' % (stats.uniform(0, 10).mean(), stats.uniform(0, 10).var()))
+draws = rng.choice(['bug', 'billing', 'question'], size=10000, p=[0.5, 0.3, 0.2])   # categorical
+print('Categorical counts', {k: int((draws == k).sum()) for k in ['bug', 'billing', 'question']})
+n = stats.norm(loc=170, scale=10)                  # heights in cm
+print('Normal: within 1, 2, 3 sd: %.3f %.3f %.3f' % tuple(n.cdf(170 + k * 10) - n.cdf(170 - k * 10) for k in (1, 2, 3)))
+print('z-score of 195 cm: %.1f, taller than %.1f percent' % ((195 - 170) / 10, 100 * n.cdf(195)))`;
+const OUT_DIST = `Bernoulli(0.3): P(1) 0.3, mean 0.3, var 0.21
+Binomial(10, 0.3): P(3) 0.267, P(at least 5) 0.150, mean 3.0
+Poisson(4): P(0) 0.018, P(2) 0.147, P(more than 8) 0.0214
+Uniform(0, 10): mean 5.0, var 8.33
+Categorical counts {'bug': 4990, 'billing': 2989, 'question': 2021}
+Normal: within 1, 2, 3 sd: 0.683 0.954 0.997
+z-score of 195 cm: 2.5, taller than 99.4 percent`;
+const PY_INFO = `import numpy as np
+def H(p): p = np.asarray(p); return float(-(p[p > 0] * np.log2(p[p > 0])).sum()) + 0.0   # entropy in bits
+print('entropy: fair coin %.2f, 90/10 coin %.2f, sure thing %.2f, fair die %.2f' % (H([.5, .5]), H([.9, .1]), H([1.0]), H([1 / 6] * 6)))
+P = np.array([0.7, 0.2, 0.1]); Q = np.array([0.5, 0.3, 0.2])
+KL = lambda p, q: float((p * np.log(p / q)).sum())                                   # in nats
+CE = lambda p, q: float(-(p * np.log(q)).sum())
+Hn = lambda p: float(-(p * np.log(p)).sum())
+print('KL(P||Q) %.4f  KL(Q||P) %.4f  (not symmetric)' % (KL(P, Q), KL(Q, P)))
+print('cross-entropy %.4f = entropy %.4f + KL %.4f' % (CE(P, Q), Hn(P), KL(P, Q)))
+flips = np.array([1, 1, 0, 1, 1, 0, 1, 1, 1, 0])                                     # 7 heads in 10
+grid = np.linspace(0.01, 0.99, 99)
+loglik = flips.sum() * np.log(grid) + (len(flips) - flips.sum()) * np.log(1 - grid)
+print('MLE of p: %.2f (= heads / flips = %.2f)' % (grid[loglik.argmax()], flips.mean()))
+a, b = 2, 2                                                                          # a Beta(2, 2) prior: "probably near fair"
+print('MAP with prior: %.3f, pulled toward 0.5' % ((flips.sum() + a - 1) / (len(flips) + a + b - 2)))
+token_probs = np.array([0.5, 0.25, 0.8, 0.1])                                        # model's probability of each true next token
+ce = -np.log(token_probs).mean()
+print('cross-entropy %.3f nats, perplexity %.2f' % (ce, np.exp(ce)))
+rng = np.random.default_rng(1)
+acc = rng.random(200) < 0.82                                                         # 200 test answers, about 82 percent right
+boots = [rng.choice(acc, size=len(acc), replace=True).mean() for _ in range(2000)]
+print('accuracy %.3f, bootstrap 95 percent interval %.3f to %.3f' % (acc.mean(), *np.percentile(boots, [2.5, 97.5])))`;
+const OUT_INFO = `entropy: fair coin 1.00, 90/10 coin 0.47, sure thing 0.00, fair die 2.58
+KL(P||Q) 0.0851  KL(Q||P) 0.0920  (not symmetric)
+cross-entropy 0.8869 = entropy 0.8018 + KL 0.0851
+MLE of p: 0.70 (= heads / flips = 0.70)
+MAP with prior: 0.667, pulled toward 0.5
+cross-entropy 1.151 nats, perplexity 3.16
+accuracy 0.825, bootstrap 95 percent interval 0.775 to 0.875`;
+
 const card = (head: string, html: string, tone: Tone = '') =>
   `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
 
@@ -308,6 +420,9 @@ const PS_QA = [
   card('8. How would you run an A/B test for a new model or prompt?', 'Pick one main metric and the sample size first, split users or questions at random, run both at the same time, then test the gap and report its interval. Do not stop early when it looks good, and do not test 20 metrics and report the one that passed.'),
   card('9. What are cross-entropy and log loss?', 'The loss −log P(right answer): 0.11 when the model gives the right answer 0.9, 4.61 when it gives only 0.01 (step 11). It punishes confident mistakes hard. LLMs are trained to minimise the average cross-entropy of the next token.'),
   card('10. What is expected value, and where does it show up in AI?', 'The average outcome weighted by its chance: a die averages 3.5, so paying 4 to play loses 0.5 per game (practice 1). It shows up as pass@k, the chance of at least one right answer in k tries (0.6 per try → 0.936 in 3), and as the expected return in RL.'),
+  card('11. Binomial or Poisson?', 'Binomial counts successes in a fixed number of yes/no trials (3 opens of 10 emails: 0.267); Poisson counts events in an interval at an average rate with no fixed number of trials (no tickets in an hour at 4 an hour: 0.018) (step 12).'),
+  card('12. What is KL divergence, and how is it related to cross-entropy?', 'KL(P‖Q) is the extra surprise from using Q when the truth is P; it is never negative and not symmetric (0.0851 vs 0.0920). Cross-entropy = entropy of P + KL, and the entropy is fixed by the data, so minimising cross-entropy minimises KL (step 13).'),
+  card('13. MLE versus MAP, and what is perplexity?', 'MLE picks the parameter that makes the data most likely (7 heads in 10 → 0.70); MAP also weighs a prior (Beta(2, 2) → 0.667), like L2 regularisation does. Perplexity is e to the average cross-entropy per token: 1.151 nats → 3.16 (step 13).'),
 ];
 
 const PS_PRACTICE = [
@@ -316,7 +431,10 @@ const PS_PRACTICE = [
   card('3. pass@k', 'An LLM solves a coding task 60% of the time, independently each try. What is the chance of at least one success in 1, 3 and 5 tries?'),
   card('4. The central limit theorem', 'Waiting times are skewed (exponential, std 2). Average 1, 25 and 100 of them many times: how does the spread of the average compare with 2 / √n?'),
   card('5. How sure is an eval score?', 'Your model gets 85 of 100 eval questions right. Give a 95% interval. How narrow does it get with 850 of 1,000?'),
-  card('6. Say it out loud', 'A manager says: “the new prompt scored 14.5% against 12%, ship it.” Explain, with no formulas, what you would check first and why.', 'keep'),
+  card('6. Two distributions', 'Chance of exactly 2 heads in 5 fair flips? Chance of no tickets in an hour when the average is 2 an hour?'),
+  card('7. KL by hand', 'KL(P‖Q) in nats for P = [0.5, 0.5] and Q = [0.9, 0.1].'),
+  card('8. Perplexity', 'A model’s average cross-entropy is 2.0 nats per token. What is its perplexity?'),
+  card('9. Say it out loud', 'A manager says: “the new prompt scored 14.5% against 12%, ship it.” Explain, with no formulas, what you would check first and why.', 'keep'),
 ];
 
 // ---------------------------------------------------------------- lesson
@@ -777,8 +895,77 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Distributions',
+    title: 'The distributions you meet: Bernoulli, binomial, Poisson, uniform, categorical, normal',
+    kind: 'Concept',
+    body: [
+      'A <strong>distribution</strong> says how likely each outcome is. <strong>Bernoulli</strong> is one yes/no trial (an email opened with p = 0.3: mean 0.3, variance 0.21). <strong>Binomial</strong> counts successes in n trials: 3 opens out of 10 has probability 0.267, and 5 or more 0.150. <strong>Poisson</strong> counts events in an interval at a known rate: with 4 tickets an hour on average, a quiet hour has probability 0.018 and more than 8 tickets 0.0214.',
+      '<strong>Uniform</strong> makes every value in a range equally likely (0 to 10: mean 5, variance 8.33). <strong>Categorical</strong> picks one of several labels: 10,000 draws with probabilities 0.5, 0.3, 0.2 gave 4,990, 2,989 and 2,021. A language model’s next-token choice is one categorical draw.',
+      'The <strong>normal</strong> (Gaussian) puts 68.3, 95.4 and 99.7 percent within 1, 2 and 3 standard deviations. A <strong>z-score</strong> says how many standard deviations a value is from the mean: 195 cm with mean 170 and sd 10 is z = 2.5, taller than 99.4 percent.',
+    ],
+    example: { title: 'Pick the distribution', steps: [
+      'One yes/no: Bernoulli. Yes count over n tries: binomial.',
+      'Count of events per hour or page: Poisson.',
+      'One label out of several: categorical.',
+      'Sums of many small effects, measurement noise: normal.',
+    ] },
+    note: { title: 'In AI', text: 'Classification losses assume Bernoulli (binary) or categorical (multi-class) outputs, regression with squared error assumes normal noise, weights are initialised from normal or uniform distributions, and Poisson models request counts for capacity planning.' },
+    plain: [
+      { term: 'binomial', means: 'Number of successes in n independent yes/no tries.', everyday: 'How many of 10 calls get answered.', ai: 'Accuracy on n test items.' },
+      { term: 'Poisson', means: 'Count of events in a fixed interval at an average rate.', everyday: 'Customers walking in per hour.', ai: 'Requests per second.' },
+      { term: 'z-score', means: 'Distance from the mean in standard deviations.', everyday: '“Two and a half sizes above average.”', ai: 'Scaling, anomaly checks.' },
+    ],
+    lines: span(code, '# distributions', 'z-score of 195'),
+    facts: [
+      { label: 'Binomial P(3 of 10)', value: '0.267' },
+      { label: 'Poisson P(0) at 4/hour', value: '0.018' },
+      { label: 'Normal within 2 sd', value: '95.4 percent', hot: true },
+      { label: 'z of 195 cm', value: '2.5' },
+    ],
+    view: () => row(
+      table({ title: 'which and when', cols: ['example', 'mean'], lead: (i) => ['Bernoulli(0.3)', 'Binomial(10, 0.3)', 'Poisson(4)', 'Uniform(0, 10)', 'Normal(170, 10)'][i],
+        rows: [['one email opened?', '0.3'], ['opens out of 10', '3'], ['tickets per hour', '4'], ['a random number', '5'], ['heights', '170']], rowTone: (i) => (i === 4 ? 'hot' : '') }),
+      col(codeBox(PY_DIST, 'python', 'distributions.py'), output(OUT_DIST, { title: 'Output', tone: (i) => (i === 5 ? 'hot' : i === 6 ? 'keep' : '') })),
+    ),
+  },
+  {
+    label: 'Entropy, KL, MLE',
+    title: 'Entropy, KL divergence, MLE and MAP, perplexity and the bootstrap',
+    kind: 'Why it matters',
+    body: [
+      '<strong>Entropy</strong> measures uncertainty: a fair coin has 1 bit, a 90/10 coin 0.47, a sure thing 0, a fair die 2.58. <strong>KL divergence</strong> measures how far a model Q is from the truth P; it is not symmetric (0.0851 one way, 0.0920 the other). Cross-entropy, the training loss, is exactly entropy + KL (0.8869 = 0.8018 + 0.0851), so minimising cross-entropy minimises KL.',
+      '<strong>Maximum likelihood</strong> (MLE) picks the parameter that makes the data most likely: 7 heads in 10 flips gives p = 0.70, the share of heads. <strong>MAP</strong> adds a prior belief: a Beta(2, 2) prior that coins are near fair pulls it to 0.667. Minimising cross-entropy is MLE; weight decay is MAP with a normal prior.',
+      '<strong>Perplexity</strong> = e^(average cross-entropy): 1.151 nats gives 3.16, as if the model were choosing among about 3 equally likely tokens. The <strong>bootstrap</strong> resamples the test set with replacement to get an interval for any metric: accuracy 0.825, with a 95 percent interval of 0.775 to 0.875 on 200 answers.',
+    ],
+    example: { title: 'MLE for a coin', steps: [
+      'Data: 7 heads, 3 tails.',
+      'Likelihood L(p) = p⁷ (1 − p)³; take the log.',
+      'Slope 7/p − 3/(1 − p) = 0 → p = 0.7.',
+      'With a prior, MAP = (7 + 1) / (10 + 2) = 0.667.',
+    ] },
+    note: { title: 'In AI', text: 'KL appears in distillation, RLHF (a KL penalty keeps the tuned model near the base) and VAEs; perplexity is the standard language-model score; and a bootstrap interval stops you from shipping a model that is only ahead by noise (step 9).' },
+    plain: [
+      { term: 'entropy', means: 'Average surprise of a distribution, in bits or nats.', everyday: 'How hard tomorrow’s weather is to guess.', ai: 'Uncertainty of predictions.' },
+      { term: 'KL divergence', means: 'Extra surprise from using Q when the truth is P.', everyday: 'The cost of using last year’s map.', ai: 'Distillation, RLHF penalty.' },
+      { term: 'MLE vs MAP', means: 'Best fit to the data alone vs data plus a prior belief.', everyday: 'Judging a new player on 10 games vs on 10 games and the league average.', ai: 'Cross-entropy vs weight decay.' },
+      { term: 'perplexity', means: 'e to the average cross-entropy: an effective number of choices.', everyday: 'How many doors the model is guessing between.', ai: 'Language-model score.' },
+    ],
+    lines: span(code, '# entropy, KL, MLE', 'bootstrap 95 percent'),
+    facts: [
+      { label: 'Entropy, fair coin', value: '1 bit' },
+      { label: 'CE = H + KL', value: '0.8869 = 0.8018 + 0.0851', hot: true },
+      { label: 'MLE / MAP', value: '0.70 / 0.667' },
+      { label: 'Perplexity', value: '3.16' },
+    ],
+    view: () => row(
+      table({ title: 'P = [0.7, 0.2, 0.1], Q = [0.5, 0.3, 0.2]', cols: ['nats'], lead: (i) => ['entropy H(P)', 'KL(P‖Q)', 'KL(Q‖P)', 'cross-entropy H(P, Q)'][i],
+        rows: [['0.8018'], ['0.0851'], ['0.0920'], ['0.8869']], rowTone: (i) => (i === 3 ? 'keep' : '') }),
+      col(codeBox(PY_INFO, 'python', 'entropy_kl_mle.py'), output(OUT_INFO, { title: 'Output', tone: (i) => (i === 2 ? 'hot' : i === 3 || i === 5 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about probability and statistics',
+    title: 'Thirteen questions interviewers ask about probability and statistics',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
@@ -791,11 +978,11 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'Two classic slips: saying a p-value is “the chance the result is true”, and forgetting the base rate in Bayes. Practise the rare-disease puzzle until 0.167 feels obvious.' },
-    view: () => row(col(...PS_QA.slice(0, 5)), col(...PS_QA.slice(5))),
+    view: () => row(col(...PS_QA.slice(0, 7)), col(...PS_QA.slice(7))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
       'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (the last part of the code panel); they run on their own.',
@@ -804,11 +991,11 @@ export const lesson: Lesson = {
     example: { title: 'How to practise each one', steps: [
       'Write down what you expect before you run anything.',
       'Work it out by hand, counting people where you can (out of 10,000, how many?).',
-      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Compare with the output lines for that exercise (they start P1 … P8).',
       'Change one number and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'How many questions per prompt would you need for the 2.5-point gap of step 9 to reach p < 0.05? Try 2,000, 3,000 and 5,000 each with the chi-square test and find roughly where it crosses.' },
-    lines: span(code, '# practice', 'print("P5"'),
+    lines: span(code, '# practice', 'print("P8"'),
     view: () => row(
       col(...PS_PRACTICE),
       col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 1 ? 'hot' : i === 3 ? 'keep' : i === 8 ? 'drop' : i === 9 ? 'keep' : '') })),
