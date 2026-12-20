@@ -2,12 +2,17 @@
 // train_test_split, a first classifier, predict_proba, metrics, StandardScaler,
 // Pipeline, ColumnTransformer for mixed columns, text as word counts, a spam
 // classifier, cross-validation, joblib, data leakage, a custom transformer;
-// then ten interview questions and five practice exercises.
+// a toolkit on real built-in data (the main classifiers compared, regression
+// with Ridge and Lasso, full reports, thresholds and random search, feature
+// importance, PCA and k-means); then fifteen interview questions and eight
+// practice exercises.
 //
 // Drawn as flat 2D diagrams: the data as a real table, the model's decision
 // line on a plane, the word-count matrix, the confusion matrix, the folds.
 // Every output below was printed by Python 3.11 with NumPy 1.25 and
 // scikit-learn 1.3.0 (run, not typed), with random_state fixed everywhere.
+// The four toolkit steps and practice 6 to 8 ran on scikit-learn 1.10 with
+// Python 3.13 in December 2026; fit times are one run on the build machine.
 
 import { span } from '../lines';
 import type { Lesson } from '../types';
@@ -91,14 +96,36 @@ for t in [0.5, 0.2]:
 
 # P5: every stratified fold keeps the 95 / 5 mix
 folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=0)
-print("P5", [int(yi[te].sum()) for _, te in folds.split(Xi, yi)])`;
+print("P5", [int(yi[te].sum()) for _, te in folds.split(Xi, yi)])
+# P6: pick Ridge's alpha by 5-fold cross-validated R2 on the diabetes data
+from sklearn.datasets import load_diabetes
+from sklearn.linear_model import Ridge
+Xd, yd = load_diabetes(return_X_y=True)
+r2 = {a: round(float(cross_val_score(Ridge(alpha=a), Xd, yd, cv=5, scoring="r2").mean()), 3) for a in [0.01, 0.1, 1, 10]}
+print("P6", r2, max(r2, key=r2.get))
+
+# P7: precision, recall and F1 from a confusion matrix [[TN, FP], [FN, TP]] = [[50, 3], [5, 85]]
+tn, fp, fn, tp = 50, 3, 5, 85
+prec, rec = tp / (tp + fp), tp / (tp + fn)
+print("P7", round(prec, 3), round(rec, 3), round(2 * prec * rec / (prec + rec), 3))
+
+# P8: how many PCA components keep 95 percent of the variance of the scaled breast-cancer data?
+from sklearn.datasets import load_breast_cancer
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
+Xc, _ = load_breast_cancer(return_X_y=True)
+pca = PCA(n_components=0.95).fit(StandardScaler().fit_transform(Xc))
+print("P8", pca.n_components_, round(pca.explained_variance_ratio_.sum(), 3))`;
 const OUT_PRACTICE = `P1 0.95 0.0
 P2 None 0.8 0.9
 P2 balanced 0.93 0.95
 P3 {'logisticregression__alpha': 1} 0.82
 P4 0.5 0.8
 P4 0.2 0.93
-P5 [10, 10, 10, 10, 10]`;
+P5 [10, 10, 10, 10, 10]
+P6 {0.01: 0.481, 0.1: 0.48, 1: 0.41, 10: 0.138} 0.01
+P7 0.966 0.944 0.955
+P8 10 0.952`;
 
 // ---------------------------------------------------------------- code panel
 const code = `# 1. the data: features X, label y
@@ -189,7 +216,93 @@ class TextStats(BaseEstimator, TransformerMixin):
 stats = make_pipeline(TextStats(), LogisticRegression())
 stats.fit(texts, labels)
 
-# 15. practice: solutions
+# 15. compare models on real data
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import cross_validate, StratifiedKFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.dummy import DummyClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier
+from sklearn.svm import SVC
+Xc, yc = load_breast_cancer(return_X_y=True)        # 569 tumours, 30 measurements, real data
+print(Xc.shape, yc.mean().round(3))
+models = {
+    'dummy (majority)': DummyClassifier(),
+    'logistic': make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)),
+    'k nearest (k=5)': make_pipeline(StandardScaler(), KNeighborsClassifier()),
+    'decision tree': DecisionTreeClassifier(random_state=0),
+    'random forest': RandomForestClassifier(n_estimators=200, random_state=0),
+    'hist grad boost': HistGradientBoostingClassifier(random_state=0),
+    'SVM (RBF)': make_pipeline(StandardScaler(), SVC()),
+}
+cv = StratifiedKFold(5, shuffle=True, random_state=0)
+for name, m in models.items():
+    r = cross_validate(m, Xc, yc, cv=cv, scoring=['accuracy', 'f1'])
+    print('%-17s acc %.3f  f1 %.3f  fit %5.0f ms' % (name, r['test_accuracy'].mean(), r['test_f1'].mean(), 1000 * r['fit_time'].mean()))
+
+# 16. regression: linear, Ridge, Lasso
+import numpy as np
+from sklearn.datasets import load_diabetes
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LinearRegression, Ridge, Lasso
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+Xd, yd = load_diabetes(return_X_y=True)            # 442 patients, 10 features, disease progression score
+Xd_tr, Xd_te, yd_tr, yd_te = train_test_split(Xd, yd, test_size=0.25, random_state=0)
+print(Xd.shape, round(yd.mean(), 1), round(yd.std(), 1))
+for name, reg in [('linear', LinearRegression()), ('ridge a=1', Ridge(alpha=1.0)), ('lasso a=1', Lasso(alpha=1.0)), ('lasso a=0.1', Lasso(alpha=0.1))]:
+    p = reg.fit(Xd_tr, yd_tr).predict(Xd_te)
+    print('%-11s MAE %5.1f  RMSE %5.1f  R2 %.3f  zero coefs %d' % (name, mean_absolute_error(yd_te, p), np.sqrt(mean_squared_error(yd_te, p)), r2_score(yd_te, p), (np.abs(reg.coef_) < 1e-9).sum()))
+base = np.full_like(yd_te, yd_tr.mean(), dtype=float)
+r2b = r2_score(yd_te, base)
+print('predict the mean: MAE %.1f  R2 %.3f' % (mean_absolute_error(yd_te, base), r2b if abs(r2b) >= 5e-4 else 0.0))
+
+# 17. full report, threshold, random search
+from scipy.stats import randint
+from sklearn.model_selection import train_test_split, RandomizedSearchCV
+from sklearn.metrics import classification_report, roc_auc_score, precision_score, recall_score
+Xc_tr, Xc_te, yc_tr, yc_te = train_test_split(Xc, yc, test_size=0.25, stratify=yc, random_state=0)
+lr = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)).fit(Xc_tr, yc_tr)
+print(classification_report(yc_te, lr.predict(Xc_te), target_names=['malignant', 'benign'], digits=3))
+proba = lr.predict_proba(Xc_te)[:, 1]
+print('ROC AUC %.4f' % roc_auc_score(yc_te, proba))
+for th in (0.5, 0.9):                           # demand more certainty before saying "benign"
+    p = (proba >= th).astype(int)
+    print('threshold %.1f: precision %.3f recall %.3f' % (th, precision_score(yc_te, p), recall_score(yc_te, p)))
+search = RandomizedSearchCV(RandomForestClassifier(random_state=0),
+    {'n_estimators': randint(50, 300), 'max_depth': [None, 4, 8], 'min_samples_leaf': randint(1, 6)},
+    n_iter=8, cv=4, scoring='roc_auc', random_state=0).fit(Xc_tr, yc_tr)
+print('best', search.best_params_, 'cv AUC %.4f' % search.best_score_)
+
+# 18. inspect and cluster
+import pandas as pd
+from sklearn.datasets import load_breast_cancer
+from sklearn.inspection import permutation_importance
+from sklearn.decomposition import PCA
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
+from sklearn.preprocessing import LabelEncoder, MinMaxScaler
+names = load_breast_cancer().feature_names
+rf = search.best_estimator_
+top = pd.Series(rf.feature_importances_, index=names).nlargest(3)
+print('impurity importance:', top.round(3).to_dict())
+perm = permutation_importance(rf, Xc_te, yc_te, n_repeats=10, random_state=0, scoring='roc_auc')
+print('permutation (test):', pd.Series(perm.importances_mean, index=names).nlargest(3).round(4).to_dict())
+Z = make_pipeline(StandardScaler(), PCA(n_components=2)).fit(Xc)
+print('PCA 2 components explain %.1f percent' % (100 * Z[-1].explained_variance_ratio_.sum()))
+P2 = Z.transform(Xc)
+for k in (2, 3, 4):
+    km = KMeans(n_clusters=k, n_init=10, random_state=0).fit(P2)
+    print('k=%d silhouette %.3f' % (k, silhouette_score(P2, km.labels_)))
+sc = StandardScaler().set_output(transform='pandas').fit(pd.DataFrame(Xc[:, :2], columns=names[:2]))
+print(sc.transform(pd.DataFrame(Xc[:2, :2], columns=names[:2])).round(2).to_dict('list'))
+print(MinMaxScaler().fit_transform([[1.0], [5.0], [9.0]]).ravel())
+le = LabelEncoder().fit(['spam', 'ham', 'spam'])
+print(le.classes_, le.transform(['ham', 'spam']), le.inverse_transform([1]))
+
+# 19. practice: solutions
 ${PY_PRACTICE}`;
 
 // ---------------------------------------------------------------- snippets + real outputs
@@ -402,6 +515,123 @@ const OUT_CUSTOM = `[[4 2]]
 prize`;
 
 // ---------------------------------------------------------------- interview and practice
+// toolkit steps added Dec 2026: scikit-learn 1.10, Python 3.13, real built-in
+// datasets (breast cancer, diabetes); they run in order, sharing variables.
+const PY_ZOO = String.raw`from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import cross_validate, StratifiedKFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.dummy import DummyClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier
+from sklearn.svm import SVC
+Xc, yc = load_breast_cancer(return_X_y=True)        # 569 tumours, 30 measurements, real data
+print(Xc.shape, yc.mean().round(3))
+models = {
+    'dummy (majority)': DummyClassifier(),
+    'logistic': make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)),
+    'k nearest (k=5)': make_pipeline(StandardScaler(), KNeighborsClassifier()),
+    'decision tree': DecisionTreeClassifier(random_state=0),
+    'random forest': RandomForestClassifier(n_estimators=200, random_state=0),
+    'hist grad boost': HistGradientBoostingClassifier(random_state=0),
+    'SVM (RBF)': make_pipeline(StandardScaler(), SVC()),
+}
+cv = StratifiedKFold(5, shuffle=True, random_state=0)
+for name, m in models.items():
+    r = cross_validate(m, Xc, yc, cv=cv, scoring=['accuracy', 'f1'])
+    print('%-17s acc %.3f  f1 %.3f  fit %5.0f ms' % (name, r['test_accuracy'].mean(), r['test_f1'].mean(), 1000 * r['fit_time'].mean()))`;
+const OUT_ZOO = String.raw`(569, 30) 0.627
+dummy (majority)  acc 0.627  f1 0.771  fit     0 ms
+logistic          acc 0.979  f1 0.983  fit     8 ms
+k nearest (k=5)   acc 0.965  f1 0.973  fit     2 ms
+decision tree     acc 0.926  f1 0.941  fit     6 ms
+random forest     acc 0.967  f1 0.974  fit   325 ms
+hist grad boost   acc 0.970  f1 0.977  fit   168 ms
+SVM (RBF)         acc 0.977  f1 0.982  fit     5 ms`;
+const PY_REG = String.raw`import numpy as np
+from sklearn.datasets import load_diabetes
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LinearRegression, Ridge, Lasso
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+Xd, yd = load_diabetes(return_X_y=True)            # 442 patients, 10 features, disease progression score
+Xd_tr, Xd_te, yd_tr, yd_te = train_test_split(Xd, yd, test_size=0.25, random_state=0)
+print(Xd.shape, round(yd.mean(), 1), round(yd.std(), 1))
+for name, reg in [('linear', LinearRegression()), ('ridge a=1', Ridge(alpha=1.0)), ('lasso a=1', Lasso(alpha=1.0)), ('lasso a=0.1', Lasso(alpha=0.1))]:
+    p = reg.fit(Xd_tr, yd_tr).predict(Xd_te)
+    print('%-11s MAE %5.1f  RMSE %5.1f  R2 %.3f  zero coefs %d' % (name, mean_absolute_error(yd_te, p), np.sqrt(mean_squared_error(yd_te, p)), r2_score(yd_te, p), (np.abs(reg.coef_) < 1e-9).sum()))
+base = np.full_like(yd_te, yd_tr.mean(), dtype=float)
+r2b = r2_score(yd_te, base)
+print('predict the mean: MAE %.1f  R2 %.3f' % (mean_absolute_error(yd_te, base), r2b if abs(r2b) >= 5e-4 else 0.0))`;
+const OUT_REG = String.raw`(442, 10) 152.1 77.0
+linear      MAE  45.1  RMSE  56.4  R2 0.359  zero coefs 0
+ridge a=1   MAE  44.9  RMSE  56.5  R2 0.357  zero coefs 0
+lasso a=1   MAE  48.3  RMSE  59.9  R2 0.278  zero coefs 8
+lasso a=0.1 MAE  45.3  RMSE  56.6  R2 0.355  zero coefs 3
+predict the mean: MAE 58.3  R2 0.000`;
+const PY_REPORT = String.raw`from scipy.stats import randint
+from sklearn.model_selection import train_test_split, RandomizedSearchCV
+from sklearn.metrics import classification_report, roc_auc_score, precision_score, recall_score
+Xc_tr, Xc_te, yc_tr, yc_te = train_test_split(Xc, yc, test_size=0.25, stratify=yc, random_state=0)
+lr = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)).fit(Xc_tr, yc_tr)
+print(classification_report(yc_te, lr.predict(Xc_te), target_names=['malignant', 'benign'], digits=3))
+proba = lr.predict_proba(Xc_te)[:, 1]
+print('ROC AUC %.4f' % roc_auc_score(yc_te, proba))
+for th in (0.5, 0.9):                           # demand more certainty before saying "benign"
+    p = (proba >= th).astype(int)
+    print('threshold %.1f: precision %.3f recall %.3f' % (th, precision_score(yc_te, p), recall_score(yc_te, p)))
+search = RandomizedSearchCV(RandomForestClassifier(random_state=0),
+    {'n_estimators': randint(50, 300), 'max_depth': [None, 4, 8], 'min_samples_leaf': randint(1, 6)},
+    n_iter=8, cv=4, scoring='roc_auc', random_state=0).fit(Xc_tr, yc_tr)
+print('best', search.best_params_, 'cv AUC %.4f' % search.best_score_)`;
+const OUT_REPORT = String.raw`              precision    recall  f1-score   support
+
+   malignant      0.943     0.943     0.943        53
+      benign      0.967     0.967     0.967        90
+
+    accuracy                          0.958       143
+   macro avg      0.955     0.955     0.955       143
+weighted avg      0.958     0.958     0.958       143
+
+ROC AUC 0.9952
+threshold 0.5: precision 0.967 recall 0.967
+threshold 0.9: precision 0.988 recall 0.889
+best {'max_depth': None, 'min_samples_leaf': 1, 'n_estimators': 117} cv AUC 0.9948`;
+const PY_INSPECT = String.raw`import pandas as pd
+from sklearn.datasets import load_breast_cancer
+from sklearn.inspection import permutation_importance
+from sklearn.decomposition import PCA
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
+from sklearn.preprocessing import LabelEncoder, MinMaxScaler
+names = load_breast_cancer().feature_names
+rf = search.best_estimator_
+top = pd.Series(rf.feature_importances_, index=names).nlargest(3)
+print('impurity importance:', top.round(3).to_dict())
+perm = permutation_importance(rf, Xc_te, yc_te, n_repeats=10, random_state=0, scoring='roc_auc')
+print('permutation (test):', pd.Series(perm.importances_mean, index=names).nlargest(3).round(4).to_dict())
+Z = make_pipeline(StandardScaler(), PCA(n_components=2)).fit(Xc)
+print('PCA 2 components explain %.1f percent' % (100 * Z[-1].explained_variance_ratio_.sum()))
+P2 = Z.transform(Xc)
+for k in (2, 3, 4):
+    km = KMeans(n_clusters=k, n_init=10, random_state=0).fit(P2)
+    print('k=%d silhouette %.3f' % (k, silhouette_score(P2, km.labels_)))
+sc = StandardScaler().set_output(transform='pandas').fit(pd.DataFrame(Xc[:, :2], columns=names[:2]))
+print(sc.transform(pd.DataFrame(Xc[:2, :2], columns=names[:2])).round(2).to_dict('list'))
+print(MinMaxScaler().fit_transform([[1.0], [5.0], [9.0]]).ravel())
+le = LabelEncoder().fit(['spam', 'ham', 'spam'])
+print(le.classes_, le.transform(['ham', 'spam']), le.inverse_transform([1]))`;
+const OUT_INSPECT = String.raw`impurity importance: {'worst perimeter': 0.18, 'worst radius': 0.129, 'mean concave points': 0.1}
+permutation (test): {'worst radius': 0.0038, 'worst perimeter': 0.0037, 'worst area': 0.003}
+PCA 2 components explain 63.2 percent
+k=2 silhouette 0.508
+k=3 silhouette 0.477
+k=4 silhouette 0.466
+{'mean radius': [1.1, 1.83], 'mean texture': [-2.07, -0.35]}
+[0.  0.5 1. ]
+['ham' 'spam'] [0 1] ['spam']`;
+
 const card = (head: string, html: string, tone: Tone = '') =>
   `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
 
@@ -416,6 +646,11 @@ const SK_QA = [
   card('8. Why is cross-validation better than one train/test split?', 'One split depends on which rows landed where. k-fold CV trains k times on different parts and reports the mean and spread, 0.83 over 4 folds here. Use the test set once, at the end (step 12).'),
   card('9. How do you tune a parameter inside a pipeline?', 'GridSearchCV with names made of the step name, two underscores and the parameter: logisticregression__alpha. It cross-validates every value and refits the best on all the training data (practice 3).'),
   card('10. How do you write a custom transformer?', 'Inherit BaseEstimator and TransformerMixin; __init__ only stores settings under the same names; fit learns and returns self; transform uses only what fit learned. Then it works with pipelines, clone and grid search (step 14).'),
+  card('11. Which classifier would you try first, and why?', 'A dummy baseline, then logistic regression in a pipeline with scaling, then gradient-boosted trees. On the breast-cancer data the baseline scored 0.627, logistic regression 0.979, boosting 0.970 and a single tree 0.926. Keep the simplest model that is close to the best (step 15).'),
+  card('12. MAE, RMSE or R², and Ridge or Lasso?', 'MAE is the average miss in the target’s units, RMSE weighs big misses more, R² is the share of variance explained (0 = predicting the mean). Ridge shrinks all coefficients; Lasso zeroes some: at alpha 1 it dropped 8 of 10 features and R² fell from 0.359 to 0.278 (step 16).'),
+  card('13. How do you choose a decision threshold?', 'From the cost of each mistake, not 0.5 by habit. Raising the threshold to 0.9 raised precision from 0.967 to 0.988 and cut recall to 0.889. ROC AUC (0.9952) measures ranking across all thresholds (step 17).'),
+  card('14. GridSearchCV or RandomizedSearchCV?', 'Grid search tries every combination; random search samples a fixed number from ranges, so it covers wide spaces far faster and is the usual first choice. 8 random forest settings reached a cross-validated AUC of 0.9948 (step 17).'),
+  card('15. feature_importances_ or permutation_importance?', 'Impurity importances come free with tree models but are measured on training data and favour features with many values. Permutation importance on held-out data is more honest; correlated features share credit, as worst radius, perimeter and area did (step 18).'),
 ];
 
 const SK_PRACTICE_CARDS = [
@@ -424,7 +659,10 @@ const SK_PRACTICE_CARDS = [
   card('3. Tune inside a pipeline', 'Grid-search the regularisation strength of the logistic regression inside a scaler + model pipeline, scoring by balanced accuracy. Which value wins?'),
   card('4. Move the threshold', 'Using the best model’s predict_proba, compare recall on the rare class at thresholds 0.5 and 0.2.'),
   card('5. Stratified folds', 'Split all 1,000 rows into 5 stratified folds and count the positives in each test fold.'),
-  card('6. Say it out loud', 'Explain to a junior developer why scaling all your data before cross-validation is leakage, and how a pipeline prevents it.', 'keep'),
+  card('6. Pick alpha', 'On the diabetes data, compare Ridge with alpha 0.01, 0.1, 1 and 10 by 5-fold cross-validated R², and pick the best.'),
+  card('7. Metrics by hand', 'A confusion matrix [[TN, FP], [FN, TP]] = [[50, 3], [5, 85]]. Work out precision, recall and F1.'),
+  card('8. PCA to 95 percent', 'Scale the breast-cancer features and find how many PCA components keep 95 percent of the variance.'),
+  card('9. Say it out loud', 'Explain to a junior developer why scaling all your data before cross-validation is leakage, and how a pipeline prevents it.', 'keep'),
 ];
 
 const TEXTS = ['win a free prize now', 'free money now', 'claim your prize', 'lunch at noon', 'see you at lunch', 'call me now'];
@@ -1053,8 +1291,146 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Model zoo',
+    title: 'The main classifiers, compared on real data',
+    kind: 'Toolkit',
+    body: [
+      'Every scikit-learn model has the same fit / predict API, so comparing them is a loop. The data here is real and ships with scikit-learn: 569 breast tumours with 30 measurements each, 62.7 percent benign. <code>cross_validate</code> scores each model on 5 stratified folds with several metrics at once.',
+      'Always start with a <strong>baseline</strong>: always guessing the majority class scored 0.627 accuracy. Logistic regression (0.979), an RBF <strong>SVM</strong> (0.977), gradient boosting (0.970), a random forest (0.967) and k nearest neighbours (0.965) all beat it easily; a single decision tree (0.926) overfits and lags behind.',
+      'Fit times differ a lot: the random forest took 325 ms per fold against 8 ms for logistic regression. Models that use distances or margins (KNN, SVM, logistic regression) go in a pipeline with StandardScaler; tree models do not need scaling.',
+    ],
+    example: { title: 'Which model first?', steps: [
+      'Any table: a dummy baseline, then logistic regression.',
+      'Mixed numeric features, best accuracy: HistGradientBoosting.',
+      'Small, clean data with clear margins: SVC.',
+      'Need to explain one decision: a shallow decision tree.',
+    ] },
+    note: { title: 'In practice', text: 'On tabular data, gradient-boosted trees (HistGradientBoosting, XGBoost, LightGBM) are usually the strongest; deep learning wins on images, text and audio. Try the simple model first and keep it if the difference is small.' },
+    plain: [
+      { term: 'baseline', means: 'A trivial model every real model must beat.', everyday: 'Guessing “sunny” every day in a dry city.', ai: 'DummyClassifier: 0.627.' },
+      { term: 'ensemble', means: 'Many models combined; forests average trees, boosting adds trees that fix earlier errors.', everyday: 'Asking a panel instead of one person.', ai: 'Random forest, gradient boosting.' },
+      { term: 'SVM', means: 'Finds the boundary with the widest margin between classes; the RBF kernel allows curved boundaries.', everyday: 'Drawing the widest road between two villages.', ai: 'Strong on small, clean data.' },
+    ],
+    lines: span(code, '# 15. compare models', "scoring=['accuracy', 'f1']"),
+    facts: [
+      { label: 'Dummy baseline', value: '0.627 accuracy' },
+      { label: 'Logistic regression', value: '0.979', hot: true },
+      { label: 'Decision tree', value: '0.926' },
+      { label: 'Random forest fit', value: '325 ms per fold' },
+    ],
+    view: () => row(
+      table({ title: '5-fold accuracy', cols: ['accuracy', 'F1'], lead: (i) => ['dummy', 'logistic', 'k nearest', 'decision tree', 'random forest', 'hist grad boost', 'SVM (RBF)'][i],
+        rows: [['0.627', '0.771'], ['0.979', '0.983'], ['0.965', '0.973'], ['0.926', '0.941'], ['0.967', '0.974'], ['0.970', '0.977'], ['0.977', '0.982']],
+        rowTone: (i) => (i === 0 ? 'drop' : i === 1 ? 'keep' : '') }),
+      col(codeBox(PY_ZOO, 'python', 'compare_models.py'), output(OUT_ZOO, { title: 'Output', tone: (i) => (i === 1 ? 'drop' : i === 2 ? 'keep' : '') })),
+    ),
+  },
+  {
+    label: 'Regression',
+    title: 'Regression: linear, Ridge, Lasso, and MAE, RMSE, R²',
+    kind: 'Toolkit',
+    body: [
+      'For a number to predict, the API is the same and the metrics change. The diabetes data (also built in) has 442 patients, 10 features and a disease-progression score with mean 152 and spread 77. <strong>MAE</strong> is the average miss, <strong>RMSE</strong> punishes big misses more, and <strong>R²</strong> is the share of variation explained (0 means no better than predicting the mean).',
+      'Plain linear regression got MAE 45.1 and R² 0.359 against MAE 58.3 for always predicting the mean. <strong>Ridge</strong> adds an L2 penalty that shrinks coefficients; <strong>Lasso</strong> adds an L1 penalty that sets some exactly to zero, so it also selects features.',
+      'The penalty strength alpha matters: Lasso with alpha 1 zeroed 8 of 10 coefficients and dropped R² to 0.278; alpha 0.1 kept 7 and almost matched plain regression. Choose alpha by cross-validation, never on the test set.',
+    ],
+    example: { title: 'Reading regression scores', steps: [
+      'MAE 45: predictions are off by about 45 points on average.',
+      'RMSE 56 above MAE: a few large misses.',
+      'R² 0.36: the features explain about a third of the variation.',
+      'Baseline R² 0: always predicting the mean.',
+    ] },
+    note: { title: 'In practice', text: 'Report MAE in the target’s own units to people, because it is easy to picture. Use Ridge when features are correlated and Lasso when you suspect only a few matter (04 Regression &amp; Classification goes deeper).' },
+    plain: [
+      { term: 'MAE / RMSE', means: 'Average size of the error; RMSE squares errors first, so big misses count more.', everyday: 'Average lateness vs punishing very late trains harder.', ai: 'Forecasts, price models.' },
+      { term: 'R²', means: 'Share of the target’s variation the model explains.', everyday: 'How much of the exam result study hours explain.', ai: '0.359 here.' },
+      { term: 'Ridge vs Lasso', means: 'L2 penalty shrinks coefficients; L1 sets some to zero.', everyday: 'Trimming every branch vs cutting some off.', ai: 'Regularised linear models.' },
+    ],
+    lines: span(code, '# 16. regression', 'R2 %.3f'),
+    facts: [
+      { label: 'Linear R²', value: '0.359', hot: true },
+      { label: 'Mean baseline MAE', value: '58.3' },
+      { label: 'Lasso alpha 1', value: '8 zero coefficients' },
+      { label: 'Lasso alpha 0.1', value: 'R² 0.355' },
+    ],
+    view: () => row(
+      table({ title: 'test set (111 patients)', cols: ['MAE', 'RMSE', 'R²'], lead: (i) => ['linear', 'ridge α=1', 'lasso α=1', 'lasso α=0.1', 'predict mean'][i],
+        rows: [['45.1', '56.4', '0.359'], ['44.9', '56.5', '0.357'], ['48.3', '59.9', '0.278'], ['45.3', '56.6', '0.355'], ['58.3', '', '0.000']],
+        rowTone: (i) => (i === 2 || i === 4 ? 'drop' : i === 0 ? 'keep' : '') }),
+      col(codeBox(PY_REG, 'python', 'regression.py'), output(OUT_REG, { title: 'Output', tone: (i) => (i === 1 ? 'keep' : i === 3 ? 'drop' : '') })),
+    ),
+  },
+  {
+    label: 'Report & tuning',
+    title: 'classification_report, ROC AUC, thresholds and random search',
+    kind: 'Toolkit',
+    body: [
+      '<code>classification_report</code> prints precision, recall and F1 for every class in one call: 0.943 for malignant and 0.967 for benign on 143 test tumours. <code>roc_auc_score</code> on the predicted probabilities (0.9952) measures how well the model ranks, whatever threshold you pick.',
+      'The threshold is a business choice. Raising it from 0.5 to 0.9 before calling a tumour benign raised precision from 0.967 to 0.988 but cut recall to 0.889: fewer malignant tumours called benign, more benign ones sent for a second check.',
+      '<code>RandomizedSearchCV</code> samples settings from ranges instead of trying every combination as GridSearchCV does: 8 random settings of a random forest, 4 folds each, found a cross-validated AUC of 0.9948. With many settings, random search finds good ones far faster.',
+    ],
+    example: { title: 'Evaluating a classifier properly', steps: [
+      'Per-class precision, recall, F1: classification_report.',
+      'Ranking quality: roc_auc_score on predict_proba.',
+      'Pick the threshold from the cost of each mistake.',
+      'Tune with RandomizedSearchCV inside cross-validation.',
+    ] },
+    note: { title: 'In practice', text: 'For imbalanced data, look at precision, recall and average precision (PR AUC) rather than accuracy, and use StratifiedKFold; for time-ordered data use TimeSeriesSplit (04 Model Evaluation, 05 Hyperparameter Tuning).' },
+    plain: [
+      { term: 'classification report', means: 'Precision, recall, F1 and support for every class.', everyday: 'A school report with a mark per subject.', ai: 'First look at any classifier.' },
+      { term: 'ROC AUC', means: 'Chance a random positive scores higher than a random negative.', everyday: 'How often the better candidate gets the higher mark.', ai: '0.9952 here.' },
+      { term: 'random search', means: 'Try random settings from ranges.', everyday: 'Tasting random dishes from a big menu.', ai: 'Faster than grid search.' },
+    ],
+    lines: span(code, '# 17. full report, threshold, random search', 'search.best_score_'),
+    facts: [
+      { label: 'Test accuracy', value: '0.958' },
+      { label: 'ROC AUC', value: '0.9952', hot: true },
+      { label: 'Threshold 0.9', value: 'precision 0.988, recall 0.889' },
+      { label: 'Random search', value: '8 settings, AUC 0.9948' },
+    ],
+    view: () => row(
+      table({ title: 'threshold for “benign”', cols: ['precision', 'recall'], lead: (i) => ['0.5', '0.9'][i],
+        rows: [['0.967', '0.967'], ['0.988', '0.889']], rowTone: (i) => (i === 1 ? 'hot' : '') }),
+      col(codeBox(PY_REPORT, 'python', 'report_tune.py'), output(OUT_REPORT, { title: 'Output', tone: (i) => (i === 9 ? 'keep' : i === 11 ? 'hot' : '') })),
+    ),
+  },
+  {
+    label: 'Inspect & cluster',
+    title: 'Feature importance, PCA, k-means, and handy utilities',
+    kind: 'Toolkit',
+    body: [
+      'A forest’s <code>feature_importances_</code> ranked worst perimeter first. <code>permutation_importance</code> shuffles one feature at a time on the <strong>test</strong> set and measures the drop: the top three were worst radius, worst perimeter and worst area, each tiny (0.004 AUC) because those correlated features stand in for each other.',
+      '<code>PCA</code> after scaling squeezed 30 features into 2 that keep 63.2 percent of the variance. <code>KMeans</code> on those 2 found the clearest grouping at k = 2 (silhouette 0.508, falling to 0.466 at k = 4), which matches the two kinds of tumour without ever seeing the labels.',
+      '<code>set_output(transform="pandas")</code> makes transformers return DataFrames with column names; <code>MinMaxScaler</code> maps to 0–1 ([1, 5, 9] → [0, 0.5, 1]); <code>LabelEncoder</code> turns string targets into 0, 1, … and back. Use it for y only; features use OneHotEncoder or OrdinalEncoder.',
+    ],
+    example: { title: 'Which tool', steps: [
+      'Which features matter, honestly: permutation_importance on test data.',
+      'See or compress many features: PCA.',
+      'Find groups without labels: KMeans, choose k by silhouette.',
+      'Keep column names through a pipeline: set_output(transform="pandas").',
+    ] },
+    note: { title: 'Watch out', text: 'Impurity importances favour features with many distinct values and are measured on training data. Permutation importance on held-out data is more honest, but correlated features share the credit, so a feature can look unimportant only because a twin covers for it.' },
+    plain: [
+      { term: 'permutation importance', means: 'Score drop when one feature’s values are shuffled.', everyday: 'Taking one player off the pitch to see how much worse the team does.', ai: 'Model inspection.' },
+      { term: 'PCA', means: 'New axes that keep the most variance, in order.', everyday: 'Photographing a 3D object from its most informative angle.', ai: '30 → 2 features, 63.2 percent kept.' },
+      { term: 'silhouette', means: 'How well each point fits its own cluster versus the next, from −1 to 1.', everyday: 'Whether each guest is at the right table.', ai: 'Choosing k for k-means.' },
+    ],
+    lines: span(code, '# 18. inspect and cluster', "le.inverse_transform([1])"),
+    facts: [
+      { label: 'Top impurity feature', value: 'worst perimeter' },
+      { label: 'PCA, 2 components', value: '63.2 percent', hot: true },
+      { label: 'Best k', value: '2 (silhouette 0.508)' },
+      { label: 'MinMax [1, 5, 9]', value: '[0, 0.5, 1]' },
+    ],
+    view: () => row(
+      table({ title: 'k-means on 2 PCA components', cols: ['silhouette'], lead: (i) => 'k = ' + (i + 2),
+        rows: [['0.508'], ['0.477'], ['0.466']], rowTone: (i) => (i === 0 ? 'keep' : '') }),
+      col(codeBox(PY_INSPECT, 'python', 'inspect_cluster.py'), output(OUT_INSPECT, { title: 'Output', tone: (i) => (i === 1 ? 'hot' : i === 2 || i === 3 ? 'keep' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about scikit-learn',
+    title: 'Fifteen questions interviewers ask about scikit-learn',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise whose output proves it.',
@@ -1067,11 +1443,11 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'Newer scikit-learn (1.10) is renaming LogisticRegression’s C to alpha, with alpha = 1 / C, so a bigger alpha means a simpler model. Most tutorials and interviewers still say C; know both and say which you mean.' },
-    view: () => row(col(...SK_QA.slice(0, 5)), col(...SK_QA.slice(5))),
+    view: () => row(col(...SK_QA.slice(0, 8)), col(...SK_QA.slice(8))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
       'Do each exercise in your own editor before you look at the output. All five use the same 1,000 rows with 5% positives, split 70 / 30 with stratify. The answers were printed by running the solutions (the last part of the code panel) with scikit-learn 1.10 on Python 3.13.',
@@ -1080,11 +1456,11 @@ export const lesson: Lesson = {
     example: { title: 'How to practise each one', steps: [
       'Write down what you expect before you run anything.',
       'Write the code without looking at the solution.',
-      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Compare with the output lines for that exercise (they start P1 … P8).',
       'Change one thing, like the weights or the threshold, and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Plot precision and recall against the threshold with precision_recall_curve, and pick the threshold that keeps precision above 0.8 with the highest recall.' },
-    lines: span(code, '# 15. practice', 'print("P5"'),
+    lines: span(code, '# 19. practice', 'print("P8"'),
     view: () => row(
       col(...SK_PRACTICE_CARDS),
       col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 0 ? 'drop' : i === 2 || i === 5 ? 'keep' : '') })),
