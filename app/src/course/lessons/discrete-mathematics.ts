@@ -8,6 +8,10 @@
 // below was printed by Python 3.11 with NumPy 1.25 and scikit-learn 1.3
 // (run, not typed); the DFS / Dijkstra step and the practice ran with
 // Python 3.13.
+//
+// Added in December 2026 after a math gap check: modular arithmetic, hashing,
+// the pigeonhole and birthday problems and proof by induction; 2 interview
+// questions and practice 6 to 8, run with Python 3.13.
 
 import type { Lesson } from '../types';
 import { code as codeBox, col, fn, graph, output, plane, row, table, venn } from '../views';
@@ -164,7 +168,19 @@ except CycleError:
 
 # P5. growth: worst-case steps to find one item among n
 for n in [1_000, 1_000_000, 1_000_000_000]:
-    print("P5 n", n, "linear search", n, "binary search", ceil(log2(n)))`;
+    print("P5 n", n, "linear search", n, "binary search", ceil(log2(n)))
+
+# P6. the smallest group where two people more likely than not share a birthday
+p, n = 1.0, 0
+while 1 - p <= 0.5:
+    p *= (365 - n) / 365; n += 1
+print("P6", n)
+
+# P7. 7^100 mod 13, without computing 7^100
+print("P7", pow(7, 100, 13))
+
+# P8. buckets needed so 1,000 keys fill a hash table to at most 75 percent
+print("P8", ceil(1000 / 0.75))`;
 const OUT_PRACTICE = `P1 shared ['on', 'sat', 'the'] all 7 Jaccard 0.43
 P2 pairs 28 orders 40320 teams 120 120
 P3 rain 0 umbrella 0 -> wet 0
@@ -175,7 +191,10 @@ P4 order ['load', 'clean', 'train', 'evaluate']
 P4 cycle found: no valid order
 P5 n 1000 linear search 1000 binary search 10
 P5 n 1000000 linear search 1000000 binary search 20
-P5 n 1000000000 linear search 1000000000 binary search 30`;
+P5 n 1000000000 linear search 1000000000 binary search 30
+P6 23
+P7 9
+P8 1334`;
 
 const PY_DAG = `from graphlib import TopologicalSorter
 dag = {"mul": ["x", "W"], "add": ["mul", "b"],
@@ -235,6 +254,28 @@ const OUT_GROWTH = `10 3.3 33 100 1024
 30 4.9 147 900 1073741824
 40 5.3 213 1600 1099511627776`;
 
+// added in December 2026 after a gap check (Python 3.13, NumPy 2.5.5, SciPy 1.18.1, SymPy)
+const PY_HASH = `import hashlib, math
+print(17 % 5, (-3) % 5, (7 * 8) % 10, pow(3, 200, 7))      # remainders; pow with a modulus stays small
+def bucket(key, n=8):                                    # a hash table puts key k in bucket hash(k) mod n
+    return int(hashlib.md5(key.encode()).hexdigest(), 16) % n
+keys = ['ali', 'sara', 'omar', 'hina', 'bilal', 'zara', 'usman', 'ayesha', 'kamran', 'nida']
+b = [bucket(k) for k in keys]
+print(b, 'collisions:', len(keys) - len(set(b)))          # 10 keys, 8 buckets: pigeonhole says at least 2 share
+def p_shared(n, days=365):                               # birthday problem: chance some 2 of n share
+    return 1 - math.prod((days - i) / days for i in range(n))
+print('23 people %.3f, 50 people %.3f' % (p_shared(23), p_shared(50)))
+approx = lambda n, N: 1 - math.exp(-n * n / (2 * N))     # the same chance for big numbers
+print('100,000 ids in 2^32 slots: %.2f; in 2^64 slots: %.1e' % (approx(1e5, 2 ** 32), approx(1e5, 2 ** 64)))
+for n in (1, 5, 10, 100):                                # induction claim: 1 + 2 + ... + n = n(n + 1) / 2
+    assert sum(range(1, n + 1)) == n * (n + 1) // 2
+print('base n = 1: 1 = 1; step: n(n+1)/2 + (n+1) = (n+1)(n+2)/2; checked for 1, 5, 10, 100')`;
+const OUT_HASH = `2 2 6 2
+[6, 5, 3, 1, 1, 5, 7, 0, 3, 7] collisions: 4
+23 people 0.507, 50 people 0.970
+100,000 ids in 2^32 slots: 0.69; in 2^64 slots: 2.7e-10
+base n = 1: 1 = 1; step: n(n+1)/2 + (n+1) = (n+1)(n+2)/2; checked for 1, 5, 10, 100`;
+
 // ---------------------------------------------------------------- code panel
 // The whole lesson as one file; each step lights up its own block.
 const parts: [string, string][] = [
@@ -250,6 +291,7 @@ const parts: [string, string][] = [
   ['# a tree: each question splits the data', PY_TREE],
   ['# counting: n yes/no choices give 2**n', PY_COUNT],
   ['# growth: how the work scales with n', PY_GROWTH],
+  ['# hashing, modular arithmetic, collisions, induction', PY_HASH],
   ['# practice: solutions (each runs on its own)', PY_PRACTICE],
 ];
 const HEAD = 'import numpy as np\n\n';
@@ -335,6 +377,8 @@ const DM_QA = [
   card('8. How does a decision tree relate to trees in maths?', 'Each inner node asks a yes/no question, each leaf gives an answer. Depth d allows at most 2ᵈ leaves; the weather tree needed depth 2 and 3 leaves (step 10).'),
   card('9. Why do counts like 2ⁿ matter?', 'n yes/no choices give 2ⁿ outcomes: 2⁴⁰ ≈ 1.1 trillion (step 11). Trying every subset of features or every word sequence is impossible, so AI uses greedy choices, beam search and sampling instead.'),
   card('10. Explain Big-O with examples.', 'How work grows with input size n, ignoring constants. Binary search O(log n): 30 steps for a billion items; sorting O(n log n); comparing all pairs O(n²); all subsets O(2ⁿ) (step 12). Interviewers expect the Big-O of every solution you write.'),
+  card('11. How does a hash table give fast lookups, and what about collisions?', 'It stores key k in bucket hash(k) mod n, so a lookup jumps straight to one bucket. Collisions are certain once keys outnumber buckets (pigeonhole) and likely much earlier (birthday problem: 23 people, 50.7 percent); tables keep a list per bucket and resize when they get about 75 percent full (step 13).'),
+  card('12. How would you prove a formula for every n?', 'By induction: show it holds for n = 1, then assume it for n and show it for n + 1. For 1 + … + n = n(n + 1)/2, adding n + 1 gives (n + 1)(n + 2)/2. Testing cases in code is evidence, not proof (step 13).'),
 ];
 
 const DM_PRACTICE = [
@@ -343,7 +387,10 @@ const DM_PRACTICE = [
   card('3. A truth table', 'You get wet when it rains AND you have NOT got an umbrella. Fill in all 4 rows.'),
   card('4. Order a pipeline', 'load → clean → train → evaluate. Find a valid order, then add “load waits for evaluate”. What happens?'),
   card('5. Growth', 'Worst-case steps to find one item among a thousand, a million and a billion, with linear search and with binary search.'),
-  card('6. Say it out loud', 'Explain to a web developer why a sat-nav does not just take the route with the fewest turns, and which algorithm it is close to.', 'keep'),
+  card('6. Birthday', 'What is the smallest group in which two people more likely than not share a birthday?'),
+  card('7. Big powers', 'Compute 7¹⁰⁰ mod 13 without computing 7¹⁰⁰.'),
+  card('8. Table size', 'How many buckets keep a hash table with 1,000 keys at most 75 percent full?'),
+  card('9. Say it out loud', 'Explain to a web developer why a sat-nav does not just take the route with the fewest turns, and which algorithm it is close to.', 'keep'),
 ];
 
 // ---------------------------------------------------------------- lesson
@@ -895,8 +942,42 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Hashing & proofs',
+    title: 'Modular arithmetic, hashing, the pigeonhole and birthday problems, induction',
+    kind: 'Concept',
+    body: [
+      'The remainder operator <strong>mod</strong> wraps numbers around like a clock: 17 mod 5 = 2, −3 mod 5 = 2, and pow(3, 200, 7) = 2 without ever computing 3²⁰⁰. A <strong>hash table</strong> puts each key in bucket hash(key) mod n; Python dicts and sets work this way, which is why lookups take about the same time however big they get.',
+      'The <strong>pigeonhole principle</strong>: 10 keys in 8 buckets must put at least 2 in one bucket; here 4 keys landed in a bucket that was already used. The <strong>birthday problem</strong> shows collisions come sooner than you expect: 23 people give a 50.7 percent chance that two share a birthday, 50 people 97 percent. 100,000 ids in 2³² slots collide with probability 0.69; in 2⁶⁴ slots, 2.7e−10.',
+      '<strong>Induction</strong> proves a statement for every n: show it holds for n = 1, then show that if it holds for n it holds for n + 1. For 1 + 2 + … + n = n(n + 1)/2, adding n + 1 to both sides gives (n + 1)(n + 2)/2. Code can check cases (1, 5, 10, 100), but only the proof covers all of them.',
+    ],
+    example: { title: 'Birthday maths', steps: [
+      'Chance all n differ = 365/365 × 364/365 × … × (365 − n + 1)/365.',
+      'Chance of a shared one = 1 − that.',
+      'n = 23 → 0.507.',
+      'Rule of thumb: collisions start near √N items for N slots.',
+    ] },
+    note: { title: 'In AI', text: 'Hashing powers feature hashing for huge vocabularies, MinHash and locality-sensitive hashing for finding near-duplicate documents in training data, cache keys for LLM responses and content hashes for incremental re-indexing (10 RAG, 18 RAG Knowledge Assistant). The birthday bound tells you how long an id must be to avoid clashes.' },
+    plain: [
+      { term: 'modulo', means: 'The remainder after division.', everyday: 'A clock: 3 hours after 11 is 2.', ai: 'Hash buckets.' },
+      { term: 'pigeonhole principle', means: 'More items than boxes means some box holds two.', everyday: '13 people, 12 months: two share a birth month.', ai: 'Collisions are guaranteed.' },
+      { term: 'induction', means: 'Prove a base case and the step from n to n + 1.', everyday: 'Climbing a ladder: the first rung, then each next one.', ai: 'Proving loops and recursions correct.' },
+    ],
+    lines: block(12),
+    facts: [
+      { label: '17 mod 5', value: '2' },
+      { label: '10 keys, 8 buckets', value: '4 collisions' },
+      { label: '23 people', value: '50.7 percent share a birthday', hot: true },
+      { label: '100,000 ids in 2³²', value: '0.69 chance of a clash' },
+    ],
+    view: () => row(
+      table({ title: 'birthday problem', cols: ['chance of a shared birthday'], lead: (i) => ['23 people', '50 people'][i],
+        rows: [['0.507'], ['0.970']], rowTone: (i) => (i === 0 ? 'hot' : '') }),
+      col(codeBox(PY_HASH, 'python', 'hashing.py'), output(OUT_HASH, { title: 'Output', tone: (i) => (i === 1 ? 'drop' : i === 2 ? 'hot' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about discrete maths and graphs',
+    title: 'Twelve questions interviewers ask about discrete maths and graphs',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step whose numbers prove it.',
@@ -909,11 +990,11 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'BFS finds the fewest hops, not the lowest cost. Saying “BFS gives the shortest path” on a weighted graph is a classic wrong answer: step 8 shows 3 hops costing 11 against 4 hops costing 6.' },
-    view: () => row(col(...DM_QA.slice(0, 5)), col(...DM_QA.slice(5))),
+    view: () => row(col(...DM_QA.slice(0, 6)), col(...DM_QA.slice(6))),
   },
   {
     label: 'Practice',
-    title: 'Five exercises, with checked answers',
+    title: 'Eight exercises, with checked answers',
     kind: 'Practice',
     body: [
       'Do each exercise on paper before you look at the output. The answers were printed by running the solutions (the last part of the code panel); they run on their own.',
@@ -922,11 +1003,11 @@ export const lesson: Lesson = {
     example: { title: 'How to practise each one', steps: [
       'Write down what you expect before you run anything.',
       'Work it out by hand, drawing the sets or the graph.',
-      'Compare with the output lines for that exercise (they start P1 … P5).',
+      'Compare with the output lines for that exercise (they start P1 … P8).',
       'Change one thing and predict the new result before you rerun.',
     ] },
     note: { title: 'Stretch', text: 'Write DFS without recursion, using a list as a stack. Then use it to detect a cycle in the pipeline of exercise 4 yourself, without graphlib.' },
-    lines: block(12),
+    lines: block(13),
     view: () => row(
       col(...DM_PRACTICE),
       col(codeBox(PY_PRACTICE, 'python', 'practice.py'), output(OUT_PRACTICE, { title: 'Answers', tone: (i) => (i === 0 ? 'keep' : i === 4 ? 'hot' : i === 7 ? 'drop' : '') })),
