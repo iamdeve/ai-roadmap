@@ -253,6 +253,10 @@ export const roadmap: Section[] = [
         "title": "Fine-Tuning"
       },
       {
+        "id": "08-alignment",
+        "title": "Alignment: RLHF & DPO"
+      },
+      {
         "id": "08-model-quantization",
         "title": "Model Quantization"
       }

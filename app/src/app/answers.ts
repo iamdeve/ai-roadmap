@@ -134,6 +134,10 @@ export const ANSWERS: Record<string, Record<string | number, string>> = {
   '06-gpu-computing': {
     say: `To write each word, the GPU has to read the model’s whole set of weights from memory, and that reading, not the maths, is the slow part. If 32 users are batched together, one read of the weights produces a word for all 32, so the cost is shared. Serving many users at once is almost as fast as serving one, which makes each word much cheaper.`,
   },
+  // ------------------------------------------------------------ 08 LLMs
+  '08-alignment': {
+    say: `RLHF starts from an SFT model. People compare pairs of its answers, a reward model learns to predict their choice, and reinforcement learning (PPO, or GRPO) pushes the model toward high-reward answers, with a KL penalty so it doesn’t drift from the SFT model. DPO gets the same effect with one simple loss on the preference pairs: no reward model, no sampling, no RL loop, so it is cheaper and more stable. Reward hacking is when the model finds answers the reward model likes but people wouldn’t, like long, flattering or repeated answers; in my run the reward went up while accuracy fell to 1%. You catch it by checking real quality, not just the reward.`,
+  },
   // ------------------------------------------------------------ 09 generative AI
   '09-text-generation': {
     say: `I start from the task: for facts, code or JSON I use low temperature or greedy decoding, plus a max length and stop sequences; for creative text I use temperature around 0.7 to 1 with top-p sampling, and a repetition penalty if it loops. I fix a seed when I need repeatable tests. To evaluate, I build a test set of real prompts, check format automatically, use reference metrics where there is one right answer, an LLM judge with a clear rubric checked against human ratings, and an A/B test with real users at the end.`,
