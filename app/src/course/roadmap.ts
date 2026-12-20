@@ -369,6 +369,14 @@ export const roadmap: Section[] = [
       {
         "id": "11-agent-orchestration",
         "title": "Agent Orchestration"
+      },
+      {
+        "id": "11-agent-harness",
+        "title": "Agent Harnesses"
+      },
+      {
+        "id": "11-agent-safety-evals",
+        "title": "Agent Safety & Evals"
       }
     ]
   },
