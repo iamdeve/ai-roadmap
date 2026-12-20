@@ -12,7 +12,9 @@
 // ipykernel install), running notebooks as jobs (nbconvert --execute,
 // papermill parameters, clearing outputs), 10 interview questions and 5
 // practice exercises. Those cells ran on ipykernel 7.4 with Python 3.13, and
-// the terminal lines with nbconvert 7.18 and papermill 2.7.
+// the terminal lines with nbconvert 7.18 and papermill 2.7. Added in December
+// 2026 after a gap check: a debugging and display step (%xmode, %debug,
+// display, %env, %%writefile, %run, %matplotlib inline) and 2 more questions.
 
 import { highlightLine } from '../../app/highlight';
 import { esc } from '../../engine/measure';
@@ -146,6 +148,38 @@ from textstats import label
 !jupyter nbconvert --to notebook --execute explore.ipynb --output ran.ipynb
 !papermill explore.ipynb strict.ipynb -p threshold 5
 !jupyter nbconvert --clear-output --inplace ran.ipynb
+
+# %% debugging and display: %xmode, %debug, display, %env, %%writefile, %run
+%xmode Minimal                        # one-line errors; %xmode Context brings back the full trace
+
+def ratio(a, b):
+    return a / b
+
+ratio(3, 0)
+
+%debug                                # opens the debugger where the error happened
+# ipdb> p a, b      print values in that frame
+# ipdb> u           go up to the caller
+# ipdb> q           quit the debugger
+
+from IPython.display import display, Markdown
+display(Markdown('**4 of 6** reviews are good'))
+print('done')
+
+%env MODEL_NAME=small
+import os
+os.environ['MODEL_NAME']
+
+%%writefile stats.py
+stars = [5, 2, 4]
+print('mean', sum(stars) / len(stars))
+
+%run stats.py                         # runs the file in this kernel; its names stay
+stars
+
+%matplotlib inline
+import matplotlib.pyplot as plt
+plt.plot([1, 2, 3]);
 
 # %% practice 1-3: one cell each, fresh kernel
 stars = [5, 2, 4, 1, 3, 5]
@@ -305,6 +339,65 @@ print("P5", found)`;
 const OUT_P45 = `P4 4 3 1
 P5 {3: 4, 4: 3, 5: 2}`;
 
+// toolkit step added Dec 2026: these cells ran on ipykernel 7.4 with Python 3.13,
+// driven by jupyter_client; the %debug answers were sent as typed input.
+const PY_DEBUG = String.raw`%xmode Minimal                        # one-line errors; %xmode Context brings back the full trace
+
+def ratio(a, b):
+    return a / b
+
+ratio(3, 0)
+
+%debug                                # opens the debugger where the error happened
+# ipdb> p a, b      print values in that frame
+# ipdb> u           go up to the caller
+# ipdb> q           quit the debugger
+
+from IPython.display import display, Markdown
+display(Markdown('**4 of 6** reviews are good'))
+print('done')
+
+%env MODEL_NAME=small
+import os
+os.environ['MODEL_NAME']
+
+%%writefile stats.py
+stars = [5, 2, 4]
+print('mean', sum(stars) / len(stars))
+
+%run stats.py                         # runs the file in this kernel; its names stay
+stars
+
+%matplotlib inline
+import matplotlib.pyplot as plt
+plt.plot([1, 2, 3]);`;
+const OUT_DEBUG = String.raw`In [1]: %xmode Minimal
+Exception reporting mode: Minimal
+In [2]: ratio(3, 0)
+ZeroDivisionError: division by zero
+In [3]: %debug
+> /tmp/ipykernel_5465/2027988840.py(2)ratio()
+----> 2     return a / b
+ipdb> p a, b
+(3, 0)
+ipdb> u
+> /tmp/ipykernel_5465/2027988840.py(4)<module>()
+----> 4 ratio(3, 0)
+ipdb> q
+In [4]: display(Markdown('**4 of 6** reviews are good'))
+[shown as formatted text: text/markdown]
+done
+In [5]: %env MODEL_NAME=small ... os.environ['MODEL_NAME']
+env: MODEL_NAME=small
+Out[5]: 'small'
+In [6]: %%writefile stats.py
+Writing stats.py
+In [7]: %run stats.py ... stars
+mean 3.6666666666666665
+Out[7]: [5, 2, 4]
+In [8]: %matplotlib inline ... plt.plot([1, 2, 3]);
+[a chart: image/png]`;
+
 const card = (head: string, html: string, tone: Tone = '') =>
   `<p class="callout${tone ? ` t-${tone}` : ''}" style="text-align:left;align-self:stretch"><strong>${head}</strong><br>${html}</p>`;
 
@@ -319,6 +412,8 @@ const NB_QA = [
   card('8. How do you make a notebook reproducible?', 'Restart &amp; Run All before sharing; fix random seeds; pin package versions in requirements.txt; read data from a fixed path or version; and keep the environment’s kernel name in the notebook (steps 4, 8 and 13).'),
   card('9. What do _ and Out[n] hold?', 'IPython keeps every result: Out[1] is cell 1’s result, _ the most recent one, and In[1] the source of cell 1. In “Out[1] * 2, _” the _ is still 20, because it is read before the new result is stored (practice 1).'),
   card('10. Your notebook uses lots of memory. What can you do?', 'Delete big objects with del and %reset -f to clear every name, read only the columns and rows you need, and restart the kernel to really give memory back; plt.close figures you no longer need (practice 3).'),
+  card('11. A cell raised an error. How do you find the cause in a notebook?', 'Run %debug in the next cell: it opens the debugger at the line that failed, where p shows values (a, b were 3 and 0), u moves to the caller and q quits. %xmode Minimal or Context changes how long tracebacks are; %pdb on opens the debugger automatically (step 14).'),
+  card('12. How do notebooks show rich output, and how do you reuse a script in one?', 'display() sends objects with several formats (Markdown, HTML, PNG) and the front end picks the best one; %matplotlib inline shows plots under the cell. %%writefile saves a cell as a file, and %run runs a file inside the kernel so its names stay available (step 14).'),
 ];
 
 const NB_PRACTICE_CARDS = [
@@ -870,8 +965,42 @@ export const lesson: Lesson = {
     ),
   },
   {
+    label: 'Debug & display',
+    title: 'Debug a failed cell, and the magics you use every week',
+    kind: 'Toolkit',
+    body: [
+      'When a cell fails, run <code>%debug</code> in the next cell. It opens the debugger (ipdb) at the line that failed: <code>p a, b</code> printed (3, 0), so the bug is the zero; <code>u</code> moved up to the caller; <code>q</code> quits. <code>%xmode Minimal</code> shortens tracebacks to one line, <code>%xmode Context</code> brings them back, and <code>%pdb on</code> opens the debugger on every error.',
+      '<code>display()</code> from IPython.display sends output in several formats at once; the page shows the richest one it supports, here formatted Markdown. <code>%matplotlib inline</code> draws charts under the cell as PNG images. <code>%env</code> sets an environment variable for the kernel, such as a model name or a cache folder.',
+      '<code>%%writefile stats.py</code> saves a cell as a file, and <code>%run stats.py</code> runs a file inside the kernel, so its names (stars) stay available afterwards. They are the bridge from notebook experiments to reusable scripts (step 11).',
+    ],
+    example: { title: 'Debugging a failed cell', steps: [
+      'Read the last line of the error first.',
+      'Run %debug in a new cell.',
+      'p name to inspect values; u and d to move between frames.',
+      'q to quit, fix the cause, then Restart & Run All.',
+    ] },
+    note: { title: 'Watch out', text: 'Never leave %env with a real API key in a shared notebook: the cell, and often its output, are saved in the .ipynb file. Read secrets from the environment or a .env file that is not committed.' },
+    plain: [
+      { term: '%debug', means: 'Opens the debugger at the place the last error happened.', everyday: 'Rewinding a match to the moment of the foul.', ai: 'Finding a shape bug.' },
+      { term: 'display()', means: 'Shows an object in its richest format.', everyday: 'Showing a photo, not describing it.', ai: 'Tables, Markdown, images.' },
+      { term: '%run', means: 'Runs a Python file inside the current kernel.', everyday: 'Reading a recipe card aloud in your own kitchen.', ai: 'Reuse training scripts.' },
+    ],
+    lines: span(code, '# %% debugging and display', 'plt.plot([1, 2, 3]);'),
+    facts: [
+      { label: 'Error', value: 'ZeroDivisionError' },
+      { label: 'ipdb> p a, b', value: '(3, 0)', hot: true },
+      { label: 'display(Markdown)', value: 'text/markdown' },
+      { label: '%run stats.py', value: 'mean 3.67' },
+    ],
+    view: () => row(
+      table({ title: 'magics in this step', cols: ['does'], lead: (i) => ['%xmode', '%debug', 'display()', '%env', '%%writefile', '%run', '%matplotlib inline'][i],
+        rows: [['traceback length'], ['debugger at the error'], ['rich output'], ['set an env variable'], ['save a cell as a file'], ['run a file in the kernel'], ['charts under cells']], rowTone: (i) => (i === 1 ? 'hot' : '') }),
+      col(codeBox(PY_DEBUG, 'python', 'debug_display.ipynb'), output(OUT_DEBUG, { title: 'Cells and outputs', tone: (i) => (i === 3 ? 'drop' : i === 8 ? 'hot' : '') })),
+    ),
+  },
+  {
     label: 'Interview',
-    title: 'Ten questions interviewers ask about notebooks',
+    title: 'Twelve questions interviewers ask about notebooks',
     kind: 'Interview',
     body: [
       'Cover the answers, say each one out loud in under a minute, then check. Each answer points back to the step or exercise that shows it.',
@@ -884,7 +1013,7 @@ export const lesson: Lesson = {
       'Name the trade-off or the common mistake.',
     ] },
     note: { title: 'Watch out', text: 'In a take-home task, the notebook you hand in is judged on whether it runs top to bottom in a fresh kernel. Restart and run all before you send it, and say which Python and package versions you used.' },
-    view: () => row(col(...NB_QA.slice(0, 5)), col(...NB_QA.slice(5))),
+    view: () => row(col(...NB_QA.slice(0, 6)), col(...NB_QA.slice(6))),
   },
   {
     label: 'Practice',
