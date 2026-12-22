@@ -257,8 +257,16 @@ export const roadmap: Section[] = [
         "title": "Alignment: RLHF & DPO"
       },
       {
+        "id": "08-synthetic-data",
+        "title": "Synthetic Data"
+      },
+      {
         "id": "08-model-quantization",
         "title": "Model Quantization"
+      },
+      {
+        "id": "08-small-models",
+        "title": "Small Models: SLMs, Distillation & Pruning"
       }
     ]
   },
